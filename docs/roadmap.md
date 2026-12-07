@@ -25,7 +25,8 @@ Taken in [discussion 1](https://github.com/codehubbers/next-step-ai/discussions/
 ## Open questions
 
 - **Profile conversation:** which grading systems do we support first, and how do we convert them without pretending to be exact?
-- **Default model:** which small model, and what per-user limits keep the free tier sustainable?
+- **Default model:** which small model, and what limits keep the free tier sustainable?
+- **BYOK:** which calls a user's key covers, and how a saved key is stored. An ADR before phase 2.
 - **Hosting:** where do the app, the API and the database run, and who pays for the default model?
 - **Hand-entered data:** how is a value entered by a contributor reviewed before students see it?
 - **Accounts and minors:** which consent flow do we need before accounts ship in phase 2?

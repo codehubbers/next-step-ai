@@ -13,7 +13,7 @@ The project needs a web interface, an API that does the matching and the AI work
 - **Web app:** Next.js.
 - **API:** FastAPI, in Python, because the AI, data extraction and retrieval tooling is strongest there.
 - **Database:** one PostgreSQL with the pgvector extension, for both the school data and the retrieval embeddings. No separate search engine or vector database until we can show we need one.
-- **Model access:** a LiteLLM gateway in front of every model. A small default model with per-user limits serves everyone; bringing your own API key (BYOK) is optional.
+- **Model access:** a LiteLLM gateway in front of every model. A small default model with usage limits serves everyone (per session in phase 1, per user once accounts exist); bringing your own API key (BYOK) is optional.
 
 ## Consequences
 

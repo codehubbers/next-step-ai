@@ -21,7 +21,7 @@ Two services and one database:
 - **API (FastAPI):** matching, the AI features and access to the data. Python because the AI and data tooling lives there.
 - **PostgreSQL with pgvector:** school data, where each value came from, and the text chunks used to answer questions. No separate search engine until we can show we need one.
 - **Ingestion jobs:** fetch each source on a schedule and record provenance (see [data sources](data-sources.md)).
-- **LLM gateway (LiteLLM):** one interface in front of every model, with per-user limits and cost guardrails.
+- **LLM gateway (LiteLLM):** one interface in front of every model, with usage limits and cost guardrails.
 
 ## Matching: data first, AI second
 
@@ -35,14 +35,18 @@ The shortlist is computed from data with rules anyone can read ([ADR 0001](adr/0
 
 **The first rules** (a starting point to tune in phase 1, not a final answer):
 
-| Label           | Rule                                                                                            |
-| --------------- | ----------------------------------------------------------------------------------------------- |
-| Reach           | Admission rate under 20%, or the student's test score below the school's 25th percentile        |
-| Safety          | Admission rate of 50% or more, and the student's score at or above the school's 75th percentile |
-| Match           | Everything else with enough data                                                                |
-| Not enough data | Admission rate or score ranges missing: the school is listed apart, never labeled               |
+| Label           | Rule                                                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Reach           | Admission rate under 20%, or the student's test score below the school's 25th percentile                                              |
+| Safety          | Admission rate of 50% or more, and the student's score at or above the school's 75th percentile                                       |
+| Match           | Everything else with enough data                                                                                                      |
+| Not enough data | Admission rate missing, or the student has a score and the school publishes no score range: the school is listed apart, never labeled |
+
+The "or" in the Reach rule is deliberate: a score below a school's 25th percentile makes admission unlikely even where most applicants get in, and calling a school a reach when it isn't costs the student less than the reverse. A student without a test score is matched on the admission rate alone, can't get a Safety label, and the explanation says why.
 
 Admission rates in public data cover all applicants. Rates for international applicants are usually lower and rarely published, so every label says so.
+
+Score ranges come from enrolled students who sent a score. At test-optional schools, students with lower scores often don't send one, so the ranges run high. Labels at those schools say so too.
 
 ## Cost: unknown is not zero
 
@@ -66,10 +70,12 @@ If any part of the cost is missing, the total is **unknown**. An unknown total i
 
 With a $20,000 yearly budget, school B shows $21,000 before aid and is over budget. School A shows "housing cost unknown". The test fails if A gets a "within budget" badge, or if the explanation calls A the cheaper school.
 
+**Second test case** (suggested by @Ziqian-Huang0607): school C publishes aid, but only for domestic students. Its cost is shown without that aid, and the explanation never calls C affordable because of it.
+
 ## AI cost and models
 
-- **Default model:** a small model behind LiteLLM, with per-user rate limits, so the free experience doesn't need an API key. Most high-school students won't have one.
-- **Bring your own key (BYOK), optional:** a student or a school can plug in their own key for a larger model or higher limits. Keys stay in the browser or are encrypted at rest, and never appear in logs.
+- **Default model:** a small model behind LiteLLM, with rate limits, so the free experience doesn't need an API key. Most high-school students won't have one. With no accounts in phase 1, limits apply per browser session and per IP address; they become per user when accounts arrive in phase 2.
+- **Bring your own key (BYOK), optional, phase 2:** a student or a school can plug in their own key for a larger model or higher limits. Every model call goes through the LiteLLM gateway, with or without a user's key, so the conversation, the explanations and the questions follow one path. The key travels with each request; it is never logged, and it is only stored, encrypted, if the user saves it to an account. A user's key raises the limits but doesn't remove them, and the same safety rules apply. Which calls a key covers, and how it is stored, gets its own ADR before BYOK is built.
 - **Most requests don't need a model at all:** matching, comparison and checklists are data and rules. Only the profile conversation, the explanations and the questions call the gateway.
 - **No rotating between free APIs:** answers become inconsistent and it can break providers' terms.
 
