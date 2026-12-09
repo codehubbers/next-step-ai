@@ -1,2 +1,36 @@
 # next-step-ai
-AI to help students vision.
+
+An open-source admissions guide for international high-school students, built in the open by [codehubbers](https://github.com/codehubbers).
+
+> **Status: phase 0, design.** There is no code yet. We're writing down what the product should be before building it, so this is the best time to shape it.
+
+## The idea
+
+Take an international student from "I have no idea where to apply" to "I have a shortlist, a checklist and my deadlines", and explain every suggestion with a source.
+
+The shortlist comes from real data and simple rules anyone can read. The AI turns what the student writes into a profile, explains the results in plain words and answers questions from our data, with links. When we don't know something, it says so.
+
+## Read first
+
+| Document                                   | What it covers                                                         |
+| ------------------------------------------ | ---------------------------------------------------------------------- |
+| [Vision](docs/vision.md)                   | Who it's for, the student's journey, ground rules, what we won't build |
+| [Architecture](docs/architecture.md)       | Services, matching rules, the AI's role, cost, personal data           |
+| [Data sources](docs/data-sources.md)       | Where school data comes from and how we keep track of it               |
+| [Applicant's view](docs/applicant-view.md) | What applying abroad really takes: documents, lead times, costs        |
+| [Roadmap](docs/roadmap.md)                 | Phases, who is on what, open questions                                 |
+| [Decisions](docs/adr/)                     | Short records of the choices we made and why                           |
+
+## How we work
+
+1. Ideas and open questions go to [Discussions](https://github.com/codehubbers/next-step-ai/discussions).
+2. Once a thread settles, the outcome is written down: a change to these docs, or a short decision record in `docs/adr/` for a choice we don't want to re-argue.
+3. Work is then tracked in [Issues](https://github.com/codehubbers/next-step-ai/issues), and every change goes through a reviewed pull request.
+
+Say hi in **#next-step-ai** on our Discord: https://discord.gg/NW2YZACf4k
+
+You don't need to be an AI engineer to help. If you went through admissions abroad, or helped someone who did, your experience is exactly what the [applicant's view](docs/applicant-view.md) needs.
+
+## License
+
+[MIT](LICENSE)
