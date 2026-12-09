@@ -14,11 +14,12 @@ Paid consultants fill that gap for those who can afford them. General-purpose ch
 
 ## The student's journey
 
-1. **Tell us about you.** A short conversation about grades (and the grading system they use), curriculum, test scores, budget, intended major and target countries. No account needed to start.
+1. **Tell us about you.** A short conversation about grades (and the grading system they use), curriculum, test scores, budget, intended major and target countries. It also asks one open question — what matters to you beyond grades and cost? — and keeps the answer for later. No account needed to start.
 2. **See your shortlist.** Reach, match and safety schools, each with a plain "why this school" and links to where every number comes from.
 3. **Compare.** Side by side: real yearly cost, admission rate, test requirements, aid for international students.
-4. **Plan.** A checklist and a timeline per school: tests, documents, recommenders, deadlines, and how long each step really takes.
-5. **Ask.** Questions answered from our data, with sources, and an honest "I don't know" when we don't have the answer.
+4. **Find your keyword.** Optional, once a shortlist exists: the saved answer becomes two or three things the student wants from the place — a close-knit community, a big city, who's on campus — and the shortlist and its explanations are read through them. Fit filters and explains; it never scores (see [ADR 0004](adr/0004-fit-is-filters-and-labels.md)).
+5. **Plan.** A checklist and a timeline per school: tests, documents, recommenders, deadlines, and how long each step really takes.
+6. **Ask.** Questions answered from our data, with sources, and an honest "I don't know" when we don't have the answer.
 
 ## Ground rules
 
