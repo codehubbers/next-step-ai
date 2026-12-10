@@ -28,7 +28,7 @@ BYOK arrives in phase 2, with accounts. The people using it are mostly students 
 
 **When the key fails mid-conversation.** We stop and tell the user. The last complete answer stays on screen, the message says what happened (key refused, quota used up, provider not responding), and the user gets an explicit "Try with the default model" action. There is no silent fallback: the user chose their provider, and moving their conversation to another one, or onto the project's budget, without asking would surprise them. The fallback, when chosen, counts against the default model's usage limits like any other call.
 
-This gives the first acceptance case, from [@amit-timalsina's check in #2](https://github.com/codehubbers/next-step-ai/pull/2): a refused attempt leaves the previous answer intact and makes zero calls on the project's key; choosing the default model and confirming the same turn twice makes one call on the project's key and one budget reservation.
+This gives an acceptance case for the flow: a refused attempt leaves the previous answer intact and makes zero calls on the project's key; choosing the default model and confirming the same turn twice makes one call on the project's key and one budget reservation.
 
 **Out of scope.** A school sharing one key across its students needs organisation accounts and their own permissions. That gets its own record when we get there.
 
@@ -38,4 +38,4 @@ This gives the first acceptance case, from [@amit-timalsina's check in #2](https
 - Students learn what BYOK means for their data: with their key, their conversation goes to the provider they chose, under that provider's terms. The settings page says so before the key is saved.
 - Maintaining the model list is ongoing work. A new model is a pull request with a run against our prompts, not a setting a user can type.
 - Key storage needs a master key and its rotation from the first release of accounts, and a test that no key or provider error reaches the logs.
-- The "Try with the default model" flow needs idempotent budget reservations per turn, so a double click or a retry can't spend twice.
+- The "Try with the default model" flow needs idempotent budget reservations per turn, so a double click or a retry can't spend twice. This record only asks for them in that flow; whether the default model's limits in phase 2 use the same mechanism is decided in the phase-2 issue.
