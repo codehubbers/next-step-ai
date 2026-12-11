@@ -2,7 +2,7 @@
 
 An open-source admissions guide for international high-school students, built in the open by [codehubbers](https://github.com/codehubbers).
 
-> **Status: phase 0, design.** There is no code yet. We're writing down what the product should be before building it, so this is the best time to shape it.
+> **Status: phase 0, design.** The first code is the shared [data model](packages/data-model). We're still writing down what the product should be before building it, so this is the best time to shape it.
 
 ## The idea
 
