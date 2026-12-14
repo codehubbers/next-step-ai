@@ -51,6 +51,8 @@ LANGUAGE = "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"  # BCP 47, such as en, fr or pt-BR
 HTTP_URL = "^https?://[^ ]+$"
 ACADEMIC_YEAR = "^[0-9]{4}(-[0-9]{2})?$"  # 2026-27, or 2027 where the year is a calendar year
 SLUG = "^[a-z][a-z0-9_]*$"
+# SQL literals with standard_conforming_strings (the default): '\' is one backslash.
+CONTENT_HASH = r"sha256(decode(replace(content, '\', '\\'), 'escape'))"
 
 STATUSES = ("known", "unknown")
 KINDS = ("amount", "number", "rate", "text")
@@ -416,8 +418,11 @@ class SourceChunk(Sourced, Base):
     content: Mapped[str] = mapped_column(Text)
     language: Mapped[str] = _language("language")
     # Computed by the database, so the worker re-embeds a passage only when its text changed.
-    # `content::bytea` is the text in the database encoding (UTF-8), and unlike convert_to() it
-    # is immutable, which a generated column requires.
-    content_hash: Mapped[bytes] = mapped_column(LargeBinary, Computed("sha256(content::bytea)"))
+    # The hash is over the UTF-8 bytes of the text, so it matches sha256(content.encode()) in
+    # Python. A plain `content::bytea` cast would read backslashes as bytea escapes: C:\Users
+    # would fail and the text \x4142 would hash like "AB". Doubling each backslash and then
+    # decoding with 'escape' gives back the exact bytes, and both functions are immutable, which
+    # a generated column requires (convert_to() is only stable).
+    content_hash: Mapped[bytes] = mapped_column(LargeBinary, Computed(CONTENT_HASH))
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     embedding_model: Mapped[str | None] = mapped_column(Text)

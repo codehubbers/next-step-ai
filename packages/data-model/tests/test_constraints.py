@@ -285,11 +285,29 @@ def test_a_rule_summary_has_a_language(db):
 # Passages of official pages, kept to quote them when explaining a result.
 
 
-def test_the_database_hashes_each_passage(db):
-    row = chunk()
-    db.execute(insert(SourceChunk).values(**row))
+@pytest.mark.parametrize(
+    "content",
+    [
+        "International students must show they can pay for their first year.",
+        "Frais de scolarité : 12 000 € par année d'études.",
+        r"Save the form in C:\Users\you\Documents before sending it.",
+        r"The ratio is \frac{admitted}{applied}.",
+        r"\x4142",
+    ],
+    ids=["ascii", "accents", "windows-path", "latex", "hex-escape"],
+)
+def test_the_database_hashes_each_passage(db, content):
+    db.execute(insert(SourceChunk).values(**chunk(content=content)))
     stored = db.execute(select(SourceChunk.content_hash)).scalar_one()
-    assert stored == hashlib.sha256(row["content"].encode()).digest()
+    assert stored == hashlib.sha256(content.encode()).digest()
+
+
+def test_two_passages_that_differ_get_different_hashes(db):
+    # Read as a bytea escape, the text \x4142 would be the bytes "AB".
+    db.execute(insert(SourceChunk).values(**chunk(position=0, content="AB")))
+    db.execute(insert(SourceChunk).values(**chunk(position=1, content=r"\x4142")))
+    hashes = db.scalars(select(SourceChunk.content_hash).order_by(SourceChunk.position)).all()
+    assert hashes[0] != hashes[1]
 
 
 def test_a_page_is_cut_at_each_position_once(db):

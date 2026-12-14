@@ -432,7 +432,7 @@ def upgrade() -> None:
         sa.Column(
             "content_hash",
             sa.LargeBinary(),
-            sa.Computed("sha256(content::bytea)"),
+            sa.Computed(r"sha256(decode(replace(content, '\', '\\'), 'escape'))"),
             nullable=False,
         ),
         sa.Column("embedding", Vector(), nullable=True),
