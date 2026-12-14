@@ -150,7 +150,7 @@ def upgrade() -> None:
             name=op.f("ck_country_rule_status_is_valid"),
         ),
         sa.CheckConstraint(
-            "nationalities IS NULL OR (cardinality(nationalities) > 0 AND array_to_string(nationalities, ',') ~ '^[A-Z]{2}(,[A-Z]{2})*$')",
+            "nationalities IS NULL OR (cardinality(nationalities) > 0 AND array_position(nationalities, NULL) IS NULL AND array_to_string(nationalities, ',') ~ '^[A-Z]{2}(,[A-Z]{2})*$')",
             name=op.f("ck_country_rule_nationalities_are_iso"),
         ),
         sa.CheckConstraint(
@@ -450,7 +450,7 @@ def upgrade() -> None:
             "language ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$'",
             name=op.f("ck_source_chunk_language_format"),
         ),
-        sa.CheckConstraint("position >= 0", name=op.f("ck_source_chunk_position_is_positive")),
+        sa.CheckConstraint("position >= 0", name=op.f("ck_source_chunk_position_is_not_negative")),
         sa.CheckConstraint(
             "source_url ~ '^https?://[^ ]+$'", name=op.f("ck_source_chunk_source_url_is_http")
         ),

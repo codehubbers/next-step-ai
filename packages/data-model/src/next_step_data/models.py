@@ -357,6 +357,7 @@ class CountryRule(Sourced, Base):
         # NULL means every international student; otherwise the ISO codes the rule applies to.
         CheckConstraint(
             "nationalities IS NULL OR (cardinality(nationalities) > 0"
+            " AND array_position(nationalities, NULL) IS NULL"
             " AND array_to_string(nationalities, ',') ~ '^[A-Z]{2}(,[A-Z]{2})*$')",
             name="nationalities_are_iso",
         ),
@@ -403,7 +404,7 @@ class SourceChunk(Sourced, Base):
     __table_args__ = (
         # A page is cut into numbered passages; fetching it again replaces them in place.
         UniqueConstraint("source_url", "position", name="uq_source_chunk_source_url_position"),
-        CheckConstraint("position >= 0", name="position_is_positive"),
+        CheckConstraint("position >= 0", name="position_is_not_negative"),
         CheckConstraint("btrim(content) <> ''", name="content_is_not_empty"),
         CheckConstraint(
             "(embedding IS NULL) = (embedding_model IS NULL)", name="embedding_names_its_model"

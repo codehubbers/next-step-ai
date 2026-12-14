@@ -278,6 +278,13 @@ def test_a_rule_for_some_nationalities_lists_iso_codes(db):
     refused(db, CountryRule, rule(nationalities=["Benin"]), "ck_country_rule_nationalities_are_iso")
 
 
+def test_a_nationality_list_has_no_empty_entry(db):
+    # array_to_string() skips NULLs, so ["BJ", NULL] would otherwise read as "BJ".
+    refused(
+        db, CountryRule, rule(nationalities=["BJ", None]), "ck_country_rule_nationalities_are_iso"
+    )
+
+
 def test_a_rule_summary_has_a_language(db):
     refused(db, CountryRule, rule(summary_language="English"), "summary_language_format")
 
@@ -308,6 +315,11 @@ def test_two_passages_that_differ_get_different_hashes(db):
     db.execute(insert(SourceChunk).values(**chunk(position=1, content=r"\x4142")))
     hashes = db.scalars(select(SourceChunk.content_hash).order_by(SourceChunk.position)).all()
     assert hashes[0] != hashes[1]
+
+
+def test_a_passage_position_starts_at_zero(db):
+    db.execute(insert(SourceChunk).values(**chunk(position=0)))
+    refused(db, SourceChunk, chunk(position=-1), "ck_source_chunk_position_is_not_negative")
 
 
 def test_a_page_is_cut_at_each_position_once(db):
