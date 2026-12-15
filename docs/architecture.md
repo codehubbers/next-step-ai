@@ -79,17 +79,22 @@ With a $20,000 yearly budget, school B shows $21,000 before aid and is over budg
 - **Most requests don't need a model at all:** matching, comparison and checklists are data and rules. Only the profile conversation, the explanations and the questions call the gateway.
 - **No rotating between free APIs:** answers become inconsistent and it can break providers' terms.
 
-## Data model (first sketch)
+## Data model
 
-| Table          | Holds                                                                                                                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `school`       | Name, country, city, official website, identifiers in each source (for example the Scorecard unit id)                                                                                   |
-| `school_fact`  | One value per row: the field (admission rate, tuition, SAT 25th percentile…), the value, its unit and currency, the academic year it applies to, the source URL and when it was fetched |
-| `requirement`  | Tests, documents and minimum scores, per school and per applicant type (domestic or international)                                                                                      |
-| `deadline`     | Round (early, regular, rolling), date, time zone, academic year, source                                                                                                                 |
-| `source_chunk` | Text from official pages and documents, with its embedding, for answering questions                                                                                                     |
+The model lives in [`packages/data-model`](../packages/data-model), and [ADR 0007](adr/0007-data-model.md) records why it looks this way.
 
-Keeping facts as rows instead of columns lets every single number carry its own source, date and year, and lets a value be missing without being zero. Every text a student reads has a language field, and every amount a currency, so translation and other currencies don't need a new schema later.
+| Table               | Holds                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `school`            | Name, country, city, official website                                                                                                                                                            |
+| `school_identifier` | The id each source gives a school (for example the Scorecard unit id)                                                                                                                            |
+| `fact_field`        | The fields a fact can have, with their kind (amount, number, rate, text) and unit                                                                                                                |
+| `school_fact`       | One value per row: the field, the value or "unknown", its currency or language, the applicant type it applies to, the academic year, the source URL and when it was fetched                      |
+| `requirement`       | Tests, documents and minimum scores, per school and per applicant type (domestic or international)                                                                                               |
+| `deadline`          | Round (early, regular, rolling), date, time zone, academic year, source                                                                                                                          |
+| `country_rule`      | What a country's rules mean for an international student (visa, work during and after study, scholarship eligibility) and what living there costs (rent, commute), each with its official source |
+| `source_chunk`      | Passages of official pages, with their embedding and the model that made it, so an explanation can quote its source                                                                              |
+
+Keeping facts as rows instead of columns lets every single number carry its own source, date and year, and lets a value be missing without being zero. The database itself refuses a value without a source, an unknown stored as a number, an amount without a currency and a text without a language. Every text a student reads has a language field, and every amount a currency, so translation and other currencies don't need a new schema later.
 
 ## Personal data
 

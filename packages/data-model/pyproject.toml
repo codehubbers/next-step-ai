@@ -1,0 +1,36 @@
+[project]
+name = "next-step-data"
+version = "0.1.0"
+description = "Shared data model of next-step-ai: schools, facts with their sources, and per-country rules."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.10",
+    "sqlalchemy>=2.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.27,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Migrations hold the SQL of each constraint on one line, as the database stores it.
+"src/next_step_data/migrations/versions/*" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
