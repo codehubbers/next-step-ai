@@ -1,0 +1,58 @@
+name: worker
+
+on:
+  pull_request:
+    paths:
+      - "apps/worker/**"
+      - "packages/data-model/**"
+      - ".github/workflows/worker.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/worker/**"
+      - "packages/data-model/**"
+      - ".github/workflows/worker.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/worker
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: pip install uv
+      - name: Install the data-model package and the worker
+        run: |
+          uv pip install --system -e ../../packages/data-model
+          uv pip install --system -e .[dev]
+      - name: Apply the catalog migrations
+        run: alembic -c ../../packages/data-model/alembic.ini upgrade head
+      - run: ruff format --check .
+      - run: ruff check .
+      - run: pytest
