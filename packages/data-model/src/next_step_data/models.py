@@ -511,5 +511,5 @@ class IngestionRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     schools_seen: Mapped[int] = mapped_column(Integer, server_default="0")
     facts_written: Mapped[int] = mapped_column(Integer, server_default="0")
-    # What went wrong, without the request URL: it can carry an API key.
+    # What went wrong. Never an API key: send it in a header, since an HTTP error quotes the URL.
     error: Mapped[str | None] = mapped_column(Text)

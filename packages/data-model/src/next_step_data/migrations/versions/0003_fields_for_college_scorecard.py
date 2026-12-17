@@ -40,13 +40,13 @@ FACT_FIELDS = [
         "name": "tuition_and_fees",
         "kind": "amount",
         "unit": "per_year",
-        "description": "Tuition and required fees, when the source publishes them as one amount. It replaces tuition and required_fees in a total, and is never added to them.",
+        "description": "Tuition and required fees, when the source publishes them as one amount. It replaces tuition and required_fees in a total, and is never added to them. When a school charges by residency, the out-of-state amount is the international one and the in-state amount is the domestic one.",
     },
     {
         "name": "completion_rate",
         "kind": "rate",
         "unit": None,
-        "description": "Share of first-time, full-time students who finish within 150% of the normal time. Its academic year is the one the cohort started in.",
+        "description": "Share of first-time, full-time students who finish within 150% of the normal time. Its academic year is the one the cohort started in, not the year the rate was published or fetched.",
     },
 ]
 
