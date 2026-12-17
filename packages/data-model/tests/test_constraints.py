@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from next_step_data.models import (
     CountryRule,
     Deadline,
+    IngestionRun,
     Requirement,
     School,
     SchoolFact,
@@ -467,3 +468,60 @@ def test_a_chosen_model_gets_its_own_index(db):
     plan = "\n".join(db.execute(text(f"EXPLAIN {query}")).scalars())
     assert "ix_source_chunk_small" in plan
     assert db.execute(text(query)).scalar_one() == 0
+
+
+# What the first ingestion job, College Scorecard, needs (#9).
+
+
+@pytest.mark.parametrize(
+    ("field", "kind", "value", "currency"),
+    [
+        ("sat_reading_25th_percentile", "number", 740, None),
+        ("sat_reading_75th_percentile", "number", 780, None),
+        ("sat_math_25th_percentile", "number", 760, None),
+        ("sat_math_75th_percentile", "number", 800, None),
+        ("tuition_and_fees", "amount", 64796, "USD"),
+        ("completion_rate", "rate", 0.9708, None),
+    ],
+)
+def test_scorecard_values_have_a_field(db, school_id, field, kind, value, currency):
+    row = fact(school_id, field=field, kind=kind, value_number=value, currency=currency)
+    db.execute(insert(SchoolFact).values(**row))
+
+
+def test_a_school_has_a_place_on_the_map(db):
+    row = {"name": "Example College", "country": "US", "region": "MA"}
+    db.execute(insert(School).values(**row, latitude=42.374471, longitude=-71.118313))
+    refused(db, School, row | {"latitude": 42.374471}, "ck_school_coordinates_come_together")
+    swapped = row | {"latitude": -118.2, "longitude": 34.1}
+    refused(db, School, swapped, "ck_school_coordinates_are_on_earth")
+
+
+def run(**overrides):
+    row = {"source": "college_scorecard", "started_at": FETCHED, "status": "running"}
+    return row | overrides
+
+
+def test_a_run_is_recorded_from_start_to_end(db):
+    db.execute(insert(IngestionRun).values(**run()))
+    db.execute(
+        update(IngestionRun).values(
+            status="succeeded", finished_at=FETCHED, schools_seen=2901, facts_written=21000
+        )
+    )
+    assert db.execute(select(IngestionRun.schools_seen)).scalar_one() == 2901
+
+
+@pytest.mark.parametrize(
+    ("overrides", "constraint"),
+    [
+        ({"status": "done", "finished_at": FETCHED}, "ck_ingestion_run_status_is_valid"),
+        ({"status": "succeeded"}, "ck_ingestion_run_finished_when_not_running"),
+        ({"finished_at": FETCHED}, "ck_ingestion_run_finished_when_not_running"),
+        ({"status": "failed", "finished_at": FETCHED}, "ck_ingestion_run_failure_has_error"),
+        ({"schools_seen": -1}, "ck_ingestion_run_counts_are_not_negative"),
+    ],
+    ids=["status", "not-finished", "still-running", "no-error", "negative"],
+)
+def test_a_run_that_makes_no_sense_is_refused(db, overrides, constraint):
+    refused(db, IngestionRun, run(**overrides), constraint)

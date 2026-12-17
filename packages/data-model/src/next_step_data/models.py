@@ -16,6 +16,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    Double,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -58,6 +59,7 @@ CONTENT_HASH = r"sha256(decode(replace(content, '\', '\\'), 'escape'))"
 STATUSES = ("known", "unknown")
 KINDS = ("amount", "number", "rate", "text")
 APPLICANT_TYPES = ("any", "domestic", "international")
+RUN_STATUSES = ("running", "succeeded", "failed")
 
 # Column order in the tables built from the mixins: the id, the school, the row's own columns,
 # then its provenance.
@@ -205,11 +207,23 @@ class School(Base):
     """A school, in one country, under the identifiers each source gives it."""
 
     __tablename__ = "school"
+    __table_args__ = (
+        CheckConstraint(
+            "(latitude IS NULL) = (longitude IS NULL)", name="coordinates_come_together"
+        ),
+        CheckConstraint(
+            "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180",
+            name="coordinates_are_on_earth",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(Text)
     country: Mapped[str] = _country()
+    region: Mapped[str | None] = mapped_column(Text)  # state or province, such as MA
     city: Mapped[str | None] = mapped_column(Text)
+    latitude: Mapped[float | None] = mapped_column(Double)
+    longitude: Mapped[float | None] = mapped_column(Double)
     website: Mapped[str | None] = _checked("website_is_http", _matches("website", HTTP_URL), Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -475,3 +489,27 @@ class SourceChunk(Sourced, Base):
     content_hash: Mapped[bytes] = mapped_column(LargeBinary, Computed(CONTENT_HASH))
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     embedding_model: Mapped[str | None] = mapped_column(Text)
+
+
+class IngestionRun(Base):
+    """One run of an ingestion job, kept when it fails too, so a gap in the data has a reason."""
+
+    __tablename__ = "ingestion_run"
+    __table_args__ = (
+        CheckConstraint(
+            "(status = 'running') = (finished_at IS NULL)", name="finished_when_not_running"
+        ),
+        CheckConstraint("(status = 'failed') = (error IS NOT NULL)", name="failure_has_error"),
+        CheckConstraint("schools_seen >= 0 AND facts_written >= 0", name="counts_are_not_negative"),
+        Index("ix_ingestion_run_source_started_at", "source", "started_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    source: Mapped[str] = _slug("source")
+    status: Mapped[str] = _checked("status_is_valid", _one_of("status", RUN_STATUSES), Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    schools_seen: Mapped[int] = mapped_column(Integer, server_default="0")
+    facts_written: Mapped[int] = mapped_column(Integer, server_default="0")
+    # What went wrong, without the request URL: it can carry an API key.
+    error: Mapped[str | None] = mapped_column(Text)
