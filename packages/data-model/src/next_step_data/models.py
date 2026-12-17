@@ -28,6 +28,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column
@@ -291,6 +292,16 @@ class Requirement(SchoolValue, Base):
             _one_of("requirement_type", ("test", "document", "minimum_score")),
             name="requirement_type_is_valid",
         ),
+        UniqueConstraint(
+            "school_id",
+            "academic_year",
+            "applicant_type",
+            "requirement_type",
+            "name",
+            "language",
+            "source_url",
+            name="uq_requirement_one_row_per_source",
+        ),
         _unknown_has_no_value("minimum_score"),
         CheckConstraint(
             "requirement_type <> 'minimum_score' OR status = 'unknown'"
@@ -317,6 +328,16 @@ class Deadline(SchoolValue, Base):
             _one_of("round", ("early_decision", "early_action", "regular", "rolling", "other")),
             name="round_is_valid",
         ),
+        CheckConstraint("round_number >= 1", name="round_number_is_positive"),
+        # Without the date: when a school moves a deadline, the row is updated, not doubled.
+        UniqueConstraint(
+            "school_id",
+            "academic_year",
+            "round",
+            "round_number",
+            "source_url",
+            name="uq_deadline_one_row_per_source",
+        ),
         _unknown_has_no_value("due_on"),
         # A rolling round has no single date; every other known round has one, with its zone.
         CheckConstraint(
@@ -327,6 +348,8 @@ class Deadline(SchoolValue, Base):
     )
 
     round: Mapped[str] = mapped_column(Text)
+    # 2 for the second round of the same kind, such as Early Decision II.
+    round_number: Mapped[int] = mapped_column(Integer, server_default="1")
     status: Mapped[str] = _status()
     due_on: Mapped[date | None] = mapped_column(Date)
     time_zone: Mapped[str | None] = mapped_column(Text)  # IANA name, such as America/New_York
@@ -361,11 +384,33 @@ class CountryRule(Sourced, Base):
             " AND array_to_string(nationalities, ',') ~ '^[A-Z]{2}(,[A-Z]{2})*$')",
             name="nationalities_are_iso",
         ),
+        # One way to write a list, so that the index below compares lists and not their order.
+        CheckConstraint(
+            "nationalities IS NULL OR (nationalities = array_sort(nationalities)"
+            r" AND array_to_string(nationalities, ',') !~ '([A-Z]{2}),\1')",
+            name="nationalities_are_sorted",
+        ),
+        CheckConstraint(
+            "topic <> 'living_cost' OR item IS NOT NULL", name="living_cost_names_its_item"
+        ),
         CheckConstraint(
             "valid_until IS NULL OR valid_from IS NULL OR valid_until >= valid_from",
             name="validity_is_ordered",
         ),
         Index("ix_country_rule_country_topic", "country", "topic"),
+        # The rule in force has no `valid_until`, and there is only one: NULLS NOT DISTINCT makes
+        # two country-wide rules, or two rules for every nationality, count as the same scope.
+        Index(
+            "uq_country_rule_one_open_rule",
+            "country",
+            "topic",
+            "item",
+            "region",
+            "nationalities",
+            unique=True,
+            postgresql_where=text("valid_until IS NULL"),
+            postgresql_nulls_not_distinct=True,
+        ),
         *_value_rules(optional=True),
     )
 
@@ -373,6 +418,8 @@ class CountryRule(Sourced, Base):
     # A city or state when the rule or cost is local, such as rent in London.
     region: Mapped[str | None] = mapped_column(Text)
     topic: Mapped[str] = mapped_column(Text)
+    # What the rule is about when a topic has several, such as rent and commute in living_cost.
+    item: Mapped[str | None] = _slug("item")
     nationalities: Mapped[list[str] | None] = mapped_column(ARRAY(String(2)))
     # The rule in one or two sentences, as the student reads it.
     summary: Mapped[str] = mapped_column(Text)
@@ -386,7 +433,8 @@ class CountryRule(Sourced, Base):
     unit: Mapped[str | None] = mapped_column(Text)
     currency: Mapped[str | None] = mapped_column(String(3))
     language: Mapped[str | None] = mapped_column(Text)
-    valid_from: Mapped[date | None] = mapped_column(Date)
+    # The day we first read the rule, when the source doesn't say since when it applies.
+    valid_from: Mapped[date] = mapped_column(Date)
     valid_until: Mapped[date | None] = mapped_column(Date)
 
 
