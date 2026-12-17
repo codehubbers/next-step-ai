@@ -56,6 +56,8 @@ A student's budget is usually the first filter, so the real yearly cost is part 
 yearly cost = tuition + required fees + housing + other living costs
 ```
 
+Some sources publish tuition and required fees as one amount (`tuition_and_fees`). It then stands for the first two parts, and is never added to either of them.
+
 Aid is shown separately and is never subtracted unless the school publishes aid for international students.
 
 If any part of the cost is missing, the total is **unknown**. An unknown total is never "within budget", never "cheaper" and never left out of the explanation ([ADR 0003](adr/0003-provenance-and-unknown-values.md)).
@@ -85,14 +87,15 @@ The model lives in [`packages/data-model`](../packages/data-model), and [ADR 000
 
 | Table               | Holds                                                                                                                                                                                            |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `school`            | Name, country, city, official website                                                                                                                                                            |
+| `school`            | Name, country, region, city, coordinates, official website                                                                                                                                       |
 | `school_identifier` | The id each source gives a school (for example the Scorecard unit id)                                                                                                                            |
 | `fact_field`        | The fields a fact can have, with their kind (amount, number, rate, text) and unit                                                                                                                |
 | `school_fact`       | One value per row: the field, the value or "unknown", its currency or language, the applicant type it applies to, the academic year, the source URL and when it was fetched                      |
 | `requirement`       | Tests, documents and minimum scores, per school and per applicant type (domestic or international)                                                                                               |
-| `deadline`          | Round (early, regular, rolling), date, time zone, academic year, source                                                                                                                          |
+| `deadline`          | Round (early, regular, rolling) and its number when a school runs it twice, date, time zone, academic year, source                                                                               |
 | `country_rule`      | What a country's rules mean for an international student (visa, work during and after study, scholarship eligibility) and what living there costs (rent, commute), each with its official source |
 | `source_chunk`      | Passages of official pages, with their embedding and the model that made it, so an explanation can quote its source                                                                              |
+| `ingestion_run`     | Each run of an ingestion job: source, start, end, counts and the error when it failed                                                                                                            |
 
 Keeping facts as rows instead of columns lets every single number carry its own source, date and year, and lets a value be missing without being zero. The database itself refuses a value without a source, an unknown stored as a number, an amount without a currency and a text without a language. Every text a student reads has a language field, and every amount a currency, so translation and other currencies don't need a new schema later.
 
