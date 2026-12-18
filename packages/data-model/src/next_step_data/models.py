@@ -16,6 +16,7 @@ from sqlalchemy import (
     Computed,
     Date,
     DateTime,
+    Double,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -28,6 +29,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column
@@ -57,6 +59,7 @@ CONTENT_HASH = r"sha256(decode(replace(content, '\', '\\'), 'escape'))"
 STATUSES = ("known", "unknown")
 KINDS = ("amount", "number", "rate", "text")
 APPLICANT_TYPES = ("any", "domestic", "international")
+RUN_STATUSES = ("running", "succeeded", "failed")
 
 # Column order in the tables built from the mixins: the id, the school, the row's own columns,
 # then its provenance.
@@ -204,11 +207,23 @@ class School(Base):
     """A school, in one country, under the identifiers each source gives it."""
 
     __tablename__ = "school"
+    __table_args__ = (
+        CheckConstraint(
+            "(latitude IS NULL) = (longitude IS NULL)", name="coordinates_come_together"
+        ),
+        CheckConstraint(
+            "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180",
+            name="coordinates_are_on_earth",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     name: Mapped[str] = mapped_column(Text)
     country: Mapped[str] = _country()
+    region: Mapped[str | None] = mapped_column(Text)  # state or province, such as MA
     city: Mapped[str | None] = mapped_column(Text)
+    latitude: Mapped[float | None] = mapped_column(Double)
+    longitude: Mapped[float | None] = mapped_column(Double)
     website: Mapped[str | None] = _checked("website_is_http", _matches("website", HTTP_URL), Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -291,6 +306,16 @@ class Requirement(SchoolValue, Base):
             _one_of("requirement_type", ("test", "document", "minimum_score")),
             name="requirement_type_is_valid",
         ),
+        UniqueConstraint(
+            "school_id",
+            "academic_year",
+            "applicant_type",
+            "requirement_type",
+            "name",
+            "language",
+            "source_url",
+            name="uq_requirement_one_row_per_source",
+        ),
         _unknown_has_no_value("minimum_score"),
         CheckConstraint(
             "requirement_type <> 'minimum_score' OR status = 'unknown'"
@@ -317,6 +342,16 @@ class Deadline(SchoolValue, Base):
             _one_of("round", ("early_decision", "early_action", "regular", "rolling", "other")),
             name="round_is_valid",
         ),
+        CheckConstraint("round_number >= 1", name="round_number_is_positive"),
+        # Without the date: when a school moves a deadline, the row is updated, not doubled.
+        UniqueConstraint(
+            "school_id",
+            "academic_year",
+            "round",
+            "round_number",
+            "source_url",
+            name="uq_deadline_one_row_per_source",
+        ),
         _unknown_has_no_value("due_on"),
         # A rolling round has no single date; every other known round has one, with its zone.
         CheckConstraint(
@@ -327,6 +362,8 @@ class Deadline(SchoolValue, Base):
     )
 
     round: Mapped[str] = mapped_column(Text)
+    # 2 for the second round of the same kind, such as Early Decision II.
+    round_number: Mapped[int] = mapped_column(Integer, server_default="1")
     status: Mapped[str] = _status()
     due_on: Mapped[date | None] = mapped_column(Date)
     time_zone: Mapped[str | None] = mapped_column(Text)  # IANA name, such as America/New_York
@@ -361,11 +398,33 @@ class CountryRule(Sourced, Base):
             " AND array_to_string(nationalities, ',') ~ '^[A-Z]{2}(,[A-Z]{2})*$')",
             name="nationalities_are_iso",
         ),
+        # One way to write a list, so that the index below compares lists and not their order.
+        CheckConstraint(
+            "nationalities IS NULL OR (nationalities = array_sort(nationalities)"
+            r" AND array_to_string(nationalities, ',') !~ '([A-Z]{2}),\1')",
+            name="nationalities_are_sorted",
+        ),
+        CheckConstraint(
+            "topic <> 'living_cost' OR item IS NOT NULL", name="living_cost_names_its_item"
+        ),
         CheckConstraint(
             "valid_until IS NULL OR valid_from IS NULL OR valid_until >= valid_from",
             name="validity_is_ordered",
         ),
         Index("ix_country_rule_country_topic", "country", "topic"),
+        # The rule in force has no `valid_until`, and there is only one: NULLS NOT DISTINCT makes
+        # two country-wide rules, or two rules for every nationality, count as the same scope.
+        Index(
+            "uq_country_rule_one_open_rule",
+            "country",
+            "topic",
+            "item",
+            "region",
+            "nationalities",
+            unique=True,
+            postgresql_where=text("valid_until IS NULL"),
+            postgresql_nulls_not_distinct=True,
+        ),
         *_value_rules(optional=True),
     )
 
@@ -373,6 +432,8 @@ class CountryRule(Sourced, Base):
     # A city or state when the rule or cost is local, such as rent in London.
     region: Mapped[str | None] = mapped_column(Text)
     topic: Mapped[str] = mapped_column(Text)
+    # What the rule is about when a topic has several, such as rent and commute in living_cost.
+    item: Mapped[str | None] = _slug("item")
     nationalities: Mapped[list[str] | None] = mapped_column(ARRAY(String(2)))
     # The rule in one or two sentences, as the student reads it.
     summary: Mapped[str] = mapped_column(Text)
@@ -386,7 +447,8 @@ class CountryRule(Sourced, Base):
     unit: Mapped[str | None] = mapped_column(Text)
     currency: Mapped[str | None] = mapped_column(String(3))
     language: Mapped[str | None] = mapped_column(Text)
-    valid_from: Mapped[date | None] = mapped_column(Date)
+    # The day we first read the rule, when the source doesn't say since when it applies.
+    valid_from: Mapped[date] = mapped_column(Date)
     valid_until: Mapped[date | None] = mapped_column(Date)
 
 
@@ -427,3 +489,27 @@ class SourceChunk(Sourced, Base):
     content_hash: Mapped[bytes] = mapped_column(LargeBinary, Computed(CONTENT_HASH))
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     embedding_model: Mapped[str | None] = mapped_column(Text)
+
+
+class IngestionRun(Base):
+    """One run of an ingestion job, kept when it fails too, so a gap in the data has a reason."""
+
+    __tablename__ = "ingestion_run"
+    __table_args__ = (
+        CheckConstraint(
+            "(status = 'running') = (finished_at IS NULL)", name="finished_when_not_running"
+        ),
+        CheckConstraint("(status = 'failed') = (error IS NOT NULL)", name="failure_has_error"),
+        CheckConstraint("schools_seen >= 0 AND facts_written >= 0", name="counts_are_not_negative"),
+        Index("ix_ingestion_run_source_started_at", "source", "started_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    source: Mapped[str] = _slug("source")
+    status: Mapped[str] = _checked("status_is_valid", _one_of("status", RUN_STATUSES), Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    schools_seen: Mapped[int] = mapped_column(Integer, server_default="0")
+    facts_written: Mapped[int] = mapped_column(Integer, server_default="0")
+    # What went wrong. Never an API key: send it in a header, since an HTTP error quotes the URL.
+    error: Mapped[str | None] = mapped_column(Text)

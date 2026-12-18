@@ -6,16 +6,17 @@ Why it looks the way it does is in [ADR 0007](../../docs/adr/0007-data-model.md)
 
 ## Tables
 
-| Table               | Holds                                                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `school`            | Name, country, city, website                                                                                  |
-| `school_identifier` | The id each source gives a school, such as the College Scorecard unit id                                      |
-| `fact_field`        | The fields a fact can have, with their kind (amount, number, rate, text) and unit. New fields are a migration |
-| `school_fact`       | One value per row: field, value or unknown, currency or language, applicant type, year, source, fetch date    |
-| `requirement`       | Tests, documents and minimum scores, per applicant type                                                       |
-| `deadline`          | Round, date and time zone, per academic year                                                                  |
-| `country_rule`      | Visa, work during and after study, scholarship eligibility and living costs, per country, with a source       |
-| `source_chunk`      | Passages of official pages, with their embedding and the name of the model that made it                       |
+| Table               | Holds                                                                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `school`            | Name, country, region, city, coordinates, website                                                                                |
+| `school_identifier` | The id each source gives a school, such as the College Scorecard unit id                                                         |
+| `fact_field`        | The fields a fact can have, with their kind (amount, number, rate, text) and unit. New fields are a migration                    |
+| `school_fact`       | One value per row: field, value or unknown, currency or language, applicant type, year, source, fetch date                       |
+| `requirement`       | Tests, documents and minimum scores, per applicant type. One row per source                                                      |
+| `deadline`          | Round, its number, date and time zone, per academic year. One row per source                                                     |
+| `country_rule`      | Visa, work during and after study, scholarship eligibility and living costs, per country, with a source. One open rule per scope |
+| `source_chunk`      | Passages of official pages, with their embedding and the name of the model that made it                                          |
+| `ingestion_run`     | Each run of an ingestion job, including the ones that failed                                                                     |
 
 ## Run the tests
 
@@ -31,7 +32,7 @@ uv run pytest
 ## Change the schema
 
 1. Edit `src/next_step_data/models.py`.
-2. Generate a migration and read it before committing: `uv run alembic revision --autogenerate -m "what changes" --rev-id 0002`.
+2. Generate a migration and read it before committing: `uv run alembic revision --autogenerate -m "what changes" --rev-id 0004`.
 3. Check that models and migrations agree, and that the migration can be undone: `uv run alembic check`, then `uv run alembic downgrade base && uv run alembic upgrade head`.
 
 CI runs the same commands on every pull request that touches this package.

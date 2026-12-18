@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nextstep-worker"
+version = "0.1.0"
+description = "Ingestion jobs and AI pipeline for Next Step AI (first job: College Scorecard)"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "sqlalchemy>=2.1",
+    # The shared catalog models and migrations (ADR 0007). Installed from the
+    # monorepo as an editable dependency; the worker writes through these
+    # models instead of defining its own catalog tables.
+    "next-step-data",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9",
+    "ruff>=0.17",
+]
+
+[project.scripts]
+nextstep-ingest-scorecard = "worker.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# The data-model package is a workspace sibling built with uv_build, so it is
+# installed editable from source rather than from a registry.
+[tool.uv.sources]
+next-step-data = { path = "../../packages/data-model", editable = true }
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "../data-model/src"]
+testpaths = ["tests"]
