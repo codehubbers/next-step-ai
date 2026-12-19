@@ -1,0 +1,35 @@
+output:
+  - success
+  - failure
+  - execution
+  - summary
+
+pre-commit:
+  parallel: true
+
+  commands:
+    web:
+      root: apps/web/
+      glob: "apps/web/**/*.{ts,tsx,js,jsx,mdx}"
+      exclude:
+        - "apps/web/src/components/ui/**"
+      run: |
+        npm run format:write --no-ignore -- {staged_files} &&
+        npm run lint:fix -- {staged_files}
+      stage_fixed: true
+
+    worker:
+      root: apps/worker/
+      glob: "apps/worker/**/*.py"
+      run: |
+        uv run --extra dev ruff check --fix {staged_files} &&
+        uv run --extra dev ruff format {staged_files}
+      stage_fixed: true
+
+    data-model:
+      root: packages/data-model/
+      glob: "packages/data-model/**/*.py"
+      run: |
+        uv run ruff check --fix {staged_files} &&
+        uv run ruff format {staged_files}
+      stage_fixed: true

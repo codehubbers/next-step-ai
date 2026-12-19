@@ -21,11 +21,25 @@ The shortlist comes from real data and simple rules anyone can read. The AI turn
 | [Roadmap](docs/roadmap.md)                 | Phases, who is on what, open questions                                 |
 | [Decisions](docs/adr/)                     | Short records of the choices we made and why                           |
 
-## How we work
+## Contributing
 
 1. Ideas and open questions go to [Discussions](https://github.com/codehubbers/next-step-ai/discussions).
 2. Once a thread settles, the outcome is written down: a change to these docs, or a short decision record in `docs/adr/` for a choice we don't want to re-argue.
 3. Work is then tracked in [Issues](https://github.com/codehubbers/next-step-ai/issues), and every change goes through a reviewed pull request.
+
+Install the [Lefthook CLI](https://lefthook.dev/install/) and run this from the repository root:
+
+```sh
+lefthook install
+```
+
+Run all configured checks with:
+
+```sh
+lefthook run pre-commit --all-files
+```
+
+Hooks format and lint staged files, skip `apps/web/src/components/ui/`, and may stage fixes. Install web dependencies with `cd apps/web && bun install`; worker Ruff is included from its `dev` extra.
 
 Say hi in **#next-step-ai** on our Discord: https://discord.gg/NW2YZACf4k
 
