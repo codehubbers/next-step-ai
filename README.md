@@ -41,6 +41,8 @@ lefthook run pre-commit --all-files
 
 Hooks format and lint staged files, skip `apps/web/src/components/ui/`, and may stage fixes. Install web dependencies with `cd apps/web && bun install`; worker Ruff is included from its `dev` extra.
 
+## How we work
+
 Say hi in **#next-step-ai** on our Discord: https://discord.gg/NW2YZACf4k
 
 You don't need to be an AI engineer to help. If you went through admissions abroad, or helped someone who did, your experience is exactly what the [applicant's view](docs/applicant-view.md) needs.
