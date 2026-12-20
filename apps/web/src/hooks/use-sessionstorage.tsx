@@ -19,10 +19,18 @@ export function useSessionStorage<T>(
 
   useEffect(() => {
     const storedValue = window.sessionStorage.getItem(key);
-    const nextValue =
-      storedValue === null
-        ? initialValueRef.current
-        : (JSON.parse(storedValue) as T);
+    let nextValue = initialValueRef.current;
+
+    if (storedValue !== null) {
+      try {
+        nextValue = JSON.parse(storedValue) as T;
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+
+        console.warn("Invalid sessionStorage value; resetting it.", error);
+        window.sessionStorage.removeItem(key);
+      }
+    }
 
     valueRef.current = nextValue;
     setValueState(nextValue);

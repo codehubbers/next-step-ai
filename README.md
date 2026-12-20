@@ -2,7 +2,7 @@
 
 An open-source admissions guide for international high-school students, built in the open by [codehubbers](https://github.com/codehubbers).
 
-> **Status: phase 0, design.** The first code is the shared [data model](packages/data-model). We're still writing down what the product should be before building it, so this is the best time to shape it.
+> **Status: phase 1, MVP.** We are currently working on MVP. Current progress includes base scaffold for [UI](/apps/web/), shared [data model](/packages/data-model/), and [worker](/apps/worker/)
 
 ## The idea
 
@@ -40,6 +40,8 @@ lefthook run pre-commit --all-files
 ```
 
 Hooks format and lint staged files, skip `apps/web/src/components/ui/`, and may stage fixes. Install web dependencies with `cd apps/web && bun install`; worker Ruff is included from its `dev` extra.
+
+We expect contributers to follow commit message formats for quick easy understanding of changes. Refer [commit-message-format.md](https://gist.github.com/develar/273e2eb938792cf5f86451fbac2bcd51) to get started
 
 ## How we work
 
