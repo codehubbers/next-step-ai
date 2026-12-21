@@ -26,6 +26,14 @@ pre-commit:
         uv run --extra dev ruff format {staged_files}
       stage_fixed: true
 
+    api:
+      root: apps/api/
+      glob: "apps/api/**/*.py"
+      run: |
+        uv run --extra dev ruff check --fix {staged_files} &&
+        uv run --extra dev ruff format {staged_files}
+      stage_fixed: true
+
     data-model:
       root: packages/data-model/
       glob: "packages/data-model/**/*.py"
