@@ -2,7 +2,7 @@
 
 An open-source admissions guide for international high-school students, built in the open by [codehubbers](https://github.com/codehubbers).
 
-> **Status: phase 1, MVP.** We are currently working on MVP. Current progress includes base scaffold for [UI](/apps/web/), shared [data model](/packages/data-model/), and [worker](/apps/worker/)
+> **Status: phase 1, MVP.** We are currently working on MVP. Current progress includes base scaffold for [UI](/apps/web/), [API](/apps/api/), shared [data model](/packages/data-model/), and [worker](/apps/worker/)
 
 ## The idea
 
