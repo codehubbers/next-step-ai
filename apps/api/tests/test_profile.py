@@ -178,6 +178,85 @@ def test_error_messages_say_what_is_wrong():
     assert "total out of 45" in ib.json()["detail"][0]["msg"]
 
 
+@pytest.mark.parametrize(
+    ("raw_grades", "location"),
+    [
+        ('{"grading_system": "us_gpa_4", "gpa": NaN}', ("body", "grades", "us_gpa_4", "gpa")),
+        ('{"grading_system": "us_gpa_4", "gpa": Infinity}', ("body", "grades", "us_gpa_4", "gpa")),
+        (
+            '{"grading_system": "percentage", "percentage": NaN}',
+            ("body", "grades", "percentage", "percentage"),
+        ),
+        (
+            '{"grading_system": "percentage", "percentage": -Infinity}',
+            ("body", "grades", "percentage", "percentage"),
+        ),
+    ],
+)
+def test_nan_and_infinity_get_422_not_500(raw_grades, location):
+    # Not valid JSON, but Python's parser accepts it, so a raw body can still carry it.
+    response = client.post(
+        "/profile/check",
+        content='{"grades": ' + raw_grades + "}",
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    assert location in error_locations(response)
+    assert "finite number" in response.json()["detail"][0]["msg"]
+    assert response.json()["detail"][0]["input"] in ("nan", "inf", "-inf")
+
+
+@pytest.mark.parametrize("value", [True, False, "3"])
+@pytest.mark.parametrize(
+    ("profile", "location"),
+    [
+        (
+            lambda v: {"grades": {"grading_system": "us_gpa_4", "gpa": v}},
+            ("body", "grades", "us_gpa_4", "gpa"),
+        ),
+        (
+            lambda v: {"grades": {"grading_system": "percentage", "percentage": v}},
+            ("body", "grades", "percentage", "percentage"),
+        ),
+        (
+            lambda v: {
+                "grades": {"grading_system": "ib", "subjects": [{"subject": "Maths", "grade": v}]}
+            },
+            ("body", "grades", "ib", "subjects", 0, "grade"),
+        ),
+        (
+            lambda v: {"grades": {"grading_system": "ib", "total": v}},
+            ("body", "grades", "ib", "total"),
+        ),
+        (
+            lambda v: {"grades": A_LEVELS, "test_scores": {"sat_total": v}},
+            ("body", "test_scores", "sat_total"),
+        ),
+        (
+            lambda v: {"grades": A_LEVELS, "test_scores": {"act_composite": v}},
+            ("body", "test_scores", "act_composite"),
+        ),
+        (
+            lambda v: {"grades": A_LEVELS, "budget": {"yearly_amount": v}},
+            ("body", "budget", "yearly_amount"),
+        ),
+    ],
+)
+def test_numbers_must_be_real_numbers(profile, location, value):
+    response = check(profile(value))
+
+    assert response.status_code == 422
+    assert location in error_locations(response)
+
+
+def test_whole_number_gpa_is_still_accepted():
+    response = check({"grades": {"grading_system": "us_gpa_4", "gpa": 4}})
+
+    assert response.status_code == 200
+    assert response.json()["grades"]["gpa"] == 4.0
+
+
 def test_profile_schema_is_published_for_the_web_app():
     schema = client.get("/openapi.json").json()
 

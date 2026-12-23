@@ -50,7 +50,11 @@ CountryCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=
 
 class _Model(BaseModel):
     # Unknown fields are an error, so a misspelled field fails loudly instead of being dropped.
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    # NaN and Infinity are rejected: ge/le don't catch NaN, and the response couldn't be sent.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+
+
+# Numeric fields are strict, so only real numbers pass: `true` is not 1 and "3.7" is not 3.7.
 
 
 # Grades: one shape per grading system, chosen by `grading_system`.
@@ -58,12 +62,12 @@ class _Model(BaseModel):
 
 class UsGpa(_Model):
     grading_system: Literal["us_gpa_4"]
-    gpa: float = Field(ge=0, le=4, description="Unweighted GPA on a 4.0 scale.")
+    gpa: float = Field(ge=0, le=4, strict=True, description="Unweighted GPA on a 4.0 scale.")
 
 
 class Percentage(_Model):
     grading_system: Literal["percentage"]
-    percentage: float = Field(ge=0, le=100)
+    percentage: float = Field(ge=0, le=100, strict=True)
 
 
 class ALevelSubject(_Model):
@@ -78,13 +82,15 @@ class ALevels(_Model):
 
 class IbSubject(_Model):
     subject: ShortText
-    grade: int = Field(ge=1, le=7)
+    grade: int = Field(ge=1, le=7, strict=True)
 
 
 class Ib(_Model):
     grading_system: Literal["ib"]
     subjects: list[IbSubject] = Field(default_factory=list, max_length=10)
-    total: int | None = Field(default=None, ge=0, le=45, description="Diploma total out of 45.")
+    total: int | None = Field(
+        default=None, ge=0, le=45, strict=True, description="Diploma total out of 45."
+    )
 
     @model_validator(mode="after")
     def _needs_subjects_or_total(self) -> "Ib":
@@ -109,9 +115,13 @@ class AdmissionTestScores(_Model):
     """Admission tests only. English tests (TOEFL, IELTS) are requirements, not scores here."""
 
     sat_total: int | None = Field(
-        default=None, ge=400, le=1600, description="SAT total: reading and writing plus math."
+        default=None,
+        ge=400,
+        le=1600,
+        strict=True,
+        description="SAT total: reading and writing plus math.",
     )
-    act_composite: int | None = Field(default=None, ge=1, le=36)
+    act_composite: int | None = Field(default=None, ge=1, le=36, strict=True)
 
     @field_validator("sat_total")
     @classmethod
@@ -123,7 +133,9 @@ class AdmissionTestScores(_Model):
 
 class Budget(_Model):
     yearly_amount: int = Field(
-        ge=0, description="The most the student's family can pay per year, in `currency`."
+        ge=0,
+        strict=True,
+        description="The most the student's family can pay per year, in `currency`.",
     )
     # Explicit so another currency is a later change, not a migration of every profile.
     currency: Literal["USD"] = "USD"
