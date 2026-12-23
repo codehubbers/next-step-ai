@@ -26,13 +26,10 @@ jobs:
         working-directory: apps/api
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
-          python-version: "3.12"
-      - name: Install uv
-        run: pip install uv
-      - name: Install the API
-        run: uv pip install --system -e .[dev]
-      - run: ruff format --check .
-      - run: ruff check .
-      - run: pytest
+          working-directory: apps/api
+      - run: uv sync --locked --extra dev
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run pytest

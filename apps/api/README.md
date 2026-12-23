@@ -10,13 +10,16 @@ its own schema rather than writing into `catalog`.
 
 ## Run it
 
-Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/). From `apps/api`:
+Needs [uv](https://docs.astral.sh/uv/); it fetches Python 3.12 (`.python-version`)
+if you don't have it. From `apps/api`:
 
 ```sh
-uv venv --python 3.12
-uv pip install -e ".[dev]"
+uv sync --extra dev
 uv run uvicorn nextstep_api.main:app --reload
 ```
+
+`uv.lock` pins every dependency. After changing them in `pyproject.toml`, run
+`uv lock` and commit the updated lock file; CI fails if it's out of date.
 
 Then open http://localhost:8000/health (returns `{"status": "ok"}`) or
 http://localhost:8000/docs for the interactive docs.
