@@ -1,4 +1,5 @@
-import { ThemeProvider } from "../provider/theme-provider";
+﻿import { ThemeProvider } from "../provider/theme-provider";
+import { StudentProfileProvider } from "@/context/student-profile-context";
 
 export default function BaseLayout({
   children,
@@ -6,15 +7,15 @@ export default function BaseLayout({
   children: React.ReactNode;
 }) {
   return (
-    <main>
-      <ThemeProvider
-        attribute="class"
-        defaultTheme="system"
-        enableSystem
-        disableTransitionOnChange
-      >
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      disableTransitionOnChange
+    >
+      <StudentProfileProvider>
         {children}
-      </ThemeProvider>
-    </main>
+      </StudentProfileProvider>
+    </ThemeProvider>
   );
 }
