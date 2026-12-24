@@ -8,10 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  emptyStudentProfile,
-  type StudentProfile,
-} from "@/types/student";
+import { emptyStudentProfile, type StudentProfile } from "@/types/student";
 
 type StudentProfileContextValue = {
   profile: StudentProfile;
@@ -22,26 +19,19 @@ type StudentProfileContextValue = {
   setIsConfirmed: (value: boolean) => void;
 };
 
-const StudentProfileContext =
-  createContext<StudentProfileContextValue | null>(null);
+const StudentProfileContext = createContext<StudentProfileContextValue | null>(
+  null,
+);
 
-export function StudentProfileProvider({
-  children,
-}: {
-  children: ReactNode;
-}) {
-  const [profile, setProfile] =
-    useState<StudentProfile>(emptyStudentProfile);
+export function StudentProfileProvider({ children }: { children: ReactNode }) {
+  const [profile, setProfile] = useState<StudentProfile>(emptyStudentProfile);
 
   const [isConfirmed, setIsConfirmed] = useState(false);
 
-  const updateProfile = useCallback(
-    (updates: Partial<StudentProfile>) => {
-      setProfile((current) => ({ ...current, ...updates }));
-      setIsConfirmed(false);
-    },
-    [],
-  );
+  const updateProfile = useCallback((updates: Partial<StudentProfile>) => {
+    setProfile((current) => ({ ...current, ...updates }));
+    setIsConfirmed(false);
+  }, []);
 
   const resetProfile = useCallback(() => {
     setProfile(emptyStudentProfile);
@@ -49,10 +39,7 @@ export function StudentProfileProvider({
   }, []);
 
   const isProfileComplete = useMemo(
-    () =>
-      Object.values(profile).every(
-        (value) => value.trim().length > 0,
-      ),
+    () => Object.values(profile).every((value) => value.trim().length > 0),
     [profile],
   );
 
@@ -65,13 +52,7 @@ export function StudentProfileProvider({
       isConfirmed,
       setIsConfirmed,
     }),
-    [
-      profile,
-      updateProfile,
-      resetProfile,
-      isProfileComplete,
-      isConfirmed,
-    ],
+    [profile, updateProfile, resetProfile, isProfileComplete, isConfirmed],
   );
 
   return (

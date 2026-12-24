@@ -87,8 +87,8 @@ export function MatchingPage() {
               </p>
             </div>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              This frontend milestone does not calculate university matches.
-              We will connect the official university data and deterministic
+              This frontend milestone does not calculate university matches. We
+              will connect the official university data and deterministic
               matching rules before showing a shortlist.
             </p>
           </div>
@@ -122,4 +122,3 @@ export function MatchingPage() {
     </div>
   );
 }
-

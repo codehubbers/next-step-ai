@@ -3,12 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Pencil,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Pencil } from "lucide-react";
 import { useStudentProfile } from "@/context/student-profile-context";
 import { StudentHeader } from "./student-header";
 import type { StudentProfile } from "@/types/student";
@@ -58,12 +53,8 @@ const fields: {
 
 export function ProfilePage() {
   const router = useRouter();
-  const {
-    profile,
-    updateProfile,
-    isProfileComplete,
-    setIsConfirmed,
-  } = useStudentProfile();
+  const { profile, updateProfile, isProfileComplete, setIsConfirmed } =
+    useStudentProfile();
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(profile);
@@ -221,6 +212,3 @@ export function ProfilePage() {
     </div>
   );
 }
-
-
-

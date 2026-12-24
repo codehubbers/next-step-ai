@@ -13,9 +13,7 @@ export default function BaseLayout({
       enableSystem
       disableTransitionOnChange
     >
-      <StudentProfileProvider>
-        {children}
-      </StudentProfileProvider>
+      <StudentProfileProvider>{children}</StudentProfileProvider>
     </ThemeProvider>
   );
 }

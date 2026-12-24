@@ -91,9 +91,7 @@ export function ConversationPage() {
   const router = useRouter();
   const { profile, updateProfile } = useStudentProfile();
   const [currentStep, setCurrentStep] = useState(0);
-  const [answer, setAnswer] = useState(
-    profile[questions[0].key],
-  );
+  const [answer, setAnswer] = useState(profile[questions[0].key]);
 
   const question = questions[currentStep];
   const progress = ((currentStep + 1) / questions.length) * 100;
@@ -235,5 +233,3 @@ export function ConversationPage() {
     </div>
   );
 }
-
-
