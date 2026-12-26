@@ -208,3 +208,4 @@ __marimo__/
 
 # Data
 pg_data/
+tmp/

@@ -20,3 +20,25 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  migrate:
+    image: astral/uv:python3.12-bookworm-slim
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      PYTHONPATH: /workspace/packages/data-model/src
+      UV_NO_CACHE: "1"
+      UV_PROJECT_ENVIRONMENT: /workspace/tmp/migrate-venv
+    command:
+      - sh
+      - -c
+      - >-
+        uv sync --project packages/data-model --locked --no-install-project --no-dev &&
+        uv run --project packages/data-model --no-sync
+        alembic -c packages/data-model/alembic.ini upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
