@@ -1,0 +1,22 @@
+name: next-step-ai
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    container_name: postgres
+    restart: unless-stopped
+    env_file: ".env"
+    ports:
+      - "5432:5432"
+    volumes:
+      - type: bind
+        source: ./pg_data
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: true
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
