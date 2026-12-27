@@ -1,7 +1,14 @@
 # API
 
 The FastAPI service (ADR 0002, ADR 0005). It will hold matching, profile
-handling and answers; for now it only has a health check.
+handling and answers. So far:
+
+- `GET /health`: liveness check.
+- `POST /profile/check`: checks a student profile and sends it back cleaned, or
+  a 422 naming each field that's wrong ([`profile.py`](src/nextstep_api/profile.py),
+  issue #11). Grades are kept as the student gives them, with no conversion;
+  test scores and budget are optional, and missing means unknown, never zero.
+  Nothing is stored or logged. The schema is in `/openapi.json` as `Profile`.
 
 The API never imports `apps/worker`: it talks to it through the database and
 a queue. It does not use the database yet. When it does, the shared catalog
