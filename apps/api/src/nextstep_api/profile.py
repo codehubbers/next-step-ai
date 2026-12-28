@@ -19,14 +19,18 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
+
+from nextstep_api import countries
 
 
 def _blank_to_none(value: Any) -> Any:
@@ -41,11 +45,33 @@ def _upper(value: Any) -> Any:
     return value
 
 
+def _country_alias(value: Any) -> Any:
+    if isinstance(value, str):
+        code = value.strip().upper()
+        return countries.ALIASES.get(code, code)
+    return value
+
+
+def _known_country(code: str) -> str:
+    if code not in countries.ISO_3166_ALPHA_2:
+        raise ValueError(
+            f"{code!r} isn't an ISO 3166-1 country code; use two letters, e.g. US or GB"
+        )
+    return code
+
+
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 LongText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 OptionalShortText = Annotated[ShortText | None, BeforeValidator(_blank_to_none)]
 OptionalLongText = Annotated[LongText | None, BeforeValidator(_blank_to_none)]
-CountryCode = Annotated[str, BeforeValidator(_upper), StringConstraints(pattern=r"^[A-Z]{2}$")]
+# Uppercased, aliases resolved (UK -> GB), then checked against ISO 3166-1, which also gives
+# "USA" a clear message. The schema still publishes the two-letter pattern for the web app.
+CountryCode = Annotated[
+    str,
+    BeforeValidator(_country_alias),
+    AfterValidator(_known_country),
+    WithJsonSchema({"type": "string", "pattern": "^[A-Z]{2}$"}),
+]
 
 
 class _Model(BaseModel):
@@ -154,7 +180,12 @@ class Profile(_Model):
     )
     intended_major: OptionalShortText = None
     target_countries: list[CountryCode] = Field(
-        default_factory=list, max_length=20, description="ISO 3166-1 alpha-2 codes, e.g. US."
+        default_factory=list,
+        max_length=20,
+        description=(
+            "Where the student wants to study: ISO 3166-1 alpha-2 codes, e.g. US or GB "
+            "(UK is accepted and stored as GB). Any assigned code is valid, covered or not."
+        ),
     )
     what_matters: OptionalLongText = Field(
         default=None,
