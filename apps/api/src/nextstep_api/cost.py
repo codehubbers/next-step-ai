@@ -19,31 +19,15 @@ does no I/O: the database access comes later, the rules can be tested now.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
 
-ApplicantType = Literal["any", "domestic", "international"]
+from nextstep_api.facts import Fact, for_international, latest, of_year
 
 # The parts of the yearly cost, in the order of the formula.
 PARTS = ("tuition", "required_fees", "housing", "other_living_costs")
 # Published as one amount by some sources, for the first two parts.
 TUITION_AND_FEES = "tuition_and_fees"
-
-
-@dataclass(frozen=True)
-class Fact:
-    """One value about a school, as stored in `catalog.school_fact` (ADR 0003)."""
-
-    field: str
-    status: Literal["known", "unknown"]
-    value: Decimal | None
-    currency: str | None
-    applicant_type: ApplicantType
-    academic_year: str
-    source_url: str
-    fetched_at: datetime
 
 
 @dataclass(frozen=True)
@@ -95,23 +79,13 @@ class YearlyCost:
         return self.total is not None
 
 
-def _pick(facts: list[Fact], field: str) -> Fact | None:
-    """The value of `field` for an international student, or None when it isn't known.
-
-    A value published for international students wins over one for any applicant; a value
-    for domestic students is never used. When several sources publish a known value, the
-    most recently fetched one is used.
-    """
-    return _latest(facts, field, ("international",)) or _latest(facts, field, ("any",))
-
-
 def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
     """The real yearly cost for an international student, from one school's facts."""
-    year = [f for f in facts if f.academic_year == academic_year]
+    year = of_year(facts, academic_year)
 
-    tuition = _pick(year, "tuition")
-    fees = _pick(year, "required_fees")
-    bundled = _pick(year, TUITION_AND_FEES)
+    tuition = for_international(year, "tuition")
+    fees = for_international(year, "required_fees")
+    bundled = for_international(year, TUITION_AND_FEES)
     if tuition and fees:
         first = [Part("tuition", tuition), Part("required_fees", fees)]
     elif bundled:
@@ -119,7 +93,7 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         first = [Part(TUITION_AND_FEES, bundled)]
     else:
         first = [Part("tuition", tuition), Part("required_fees", fees)]
-    parts = (*first, *(Part(name, _pick(year, name)) for name in PARTS[2:]))
+    parts = (*first, *(Part(name, for_international(year, name)) for name in PARTS[2:]))
 
     missing = tuple(p.name for p in parts if not p.known)
     currencies = {p.fact.currency for p in parts if p.fact}
@@ -130,8 +104,8 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         total = sum((p.amount for p in parts if p.amount is not None), Decimal(0))
         currency = currencies.pop()
 
-    aid = Part("aid", _latest(year, "aid", ("international",)))
-    not_counted = None if aid.known else _latest(year, "aid", ("domestic", "any"))
+    aid = Part("aid", latest(year, "aid", ("international",)))
+    not_counted = None if aid.known else latest(year, "aid", ("domestic", "any"))
     net = None
     if total is not None and aid.fact and aid.fact.currency == currency:
         net = total - (aid.amount or Decimal(0))
@@ -146,19 +120,6 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         aid_not_counted=not_counted,
         net=net,
     )
-
-
-def _latest(facts: list[Fact], field: str, applicant_types: tuple[str, ...]) -> Fact | None:
-    """The most recently fetched known value of `field` for one of `applicant_types`."""
-    known = [
-        f
-        for f in facts
-        if f.field == field
-        and f.applicant_type in applicant_types
-        and f.status == "known"
-        and f.value is not None
-    ]
-    return max(known, key=lambda f: f.fetched_at) if known else None
 
 
 def budget_status(cost: YearlyCost, yearly_budget: Decimal | None, currency: str) -> Budget:

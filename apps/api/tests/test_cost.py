@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from nextstep_api.cost import Budget, Fact, budget_status, cheaper, yearly_cost
+from nextstep_api.cost import Budget, budget_status, cheaper, yearly_cost
+from nextstep_api.facts import Fact
 
 YEAR = "2026-27"
 FETCHED = datetime(2026, 12, 1, tzinfo=UTC)
