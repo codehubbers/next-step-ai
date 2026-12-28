@@ -119,6 +119,13 @@ def test_an_international_value_wins_over_one_for_any_applicant():
     assert yearly_cost(facts, YEAR).total == Decimal(58000)
 
 
+def test_an_unknown_international_value_falls_back_to_the_one_for_any_applicant():
+    facts = [*full(), fact("housing", None, applicant_type="international", status="unknown")]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.missing == ()
+    assert cost.parts[2].fact.applicant_type == "any"
+
+
 def test_a_domestic_value_is_never_used():
     facts = [*full(tuition=...), fact("tuition", 9000, applicant_type="domestic")]
     cost = yearly_cost(facts, YEAR)
