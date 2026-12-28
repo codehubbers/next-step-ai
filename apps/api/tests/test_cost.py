@@ -85,6 +85,28 @@ def test_the_combined_amount_is_not_added_to_known_fees():
     assert cost.total == Decimal(47000)
 
 
+def test_a_combined_amount_for_any_applicant_never_replaces_international_tuition():
+    # International tuition known, fees missing, the combined amount published only for any
+    # applicant: that amount may leave out what international students pay, so it is not
+    # used, and the fees stay missing.
+    facts = [
+        *full(tuition=..., required_fees=...),
+        fact("tuition", 30000, applicant_type="international"),
+        fact("tuition_and_fees", 9000),
+    ]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total is None
+    assert cost.missing == ("required_fees",)
+    assert budget_status(cost, Decimal(40000), "USD") is Budget.UNKNOWN
+
+
+def test_a_combined_amount_for_international_students_wins_over_parts_for_any_applicant():
+    facts = [*full(), fact("tuition_and_fees", 41000, applicant_type="international")]
+    cost = yearly_cost(facts, YEAR)
+    assert [p.name for p in cost.parts][0] == "tuition_and_fees"
+    assert cost.total == Decimal(56000)
+
+
 def test_the_published_total_never_fills_a_missing_part():
     facts = [*full(housing=...), fact("cost_of_attendance", 47000)]
     cost = yearly_cost(facts, YEAR)

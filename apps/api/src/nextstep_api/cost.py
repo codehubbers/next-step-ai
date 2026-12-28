@@ -7,7 +7,8 @@ The rules come from docs/architecture.md (Cost: unknown is not zero) and ADR 000
 - Any missing part makes the total unknown. An unknown total is never within budget, never
   cheaper, and the parts that are missing are named so the explanation can say which.
 - `tuition_and_fees`, when a source publishes them as one amount, stands for tuition and
-  required fees together. It is never added to either of them.
+  required fees together. It is never added to either of them, and an amount for any
+  applicant never replaces tuition or fees published for international students.
 - `cost_of_attendance` is the total a school publishes. It never fills in a missing part.
 - Aid is shown separately. It is subtracted only when the school publishes it for
   international students. Aid for domestic students, or for all applicants without saying
@@ -109,17 +110,7 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
     """The real yearly cost for an international student, from one school's facts."""
     year = [f for f in facts if f.academic_year == academic_year]
 
-    tuition = _pick(year, "tuition")
-    fees = _pick(year, "required_fees")
-    bundled = _pick(year, TUITION_AND_FEES)
-    if tuition and fees:
-        first = [Part("tuition", tuition), Part("required_fees", fees)]
-    elif bundled:
-        # One amount for both: it replaces them, it is never added to either.
-        first = [Part(TUITION_AND_FEES, bundled)]
-    else:
-        first = [Part("tuition", tuition), Part("required_fees", fees)]
-    parts = (*first, *(Part(name, _pick(year, name)) for name in PARTS[2:]))
+    parts = (*_tuition_and_fees(year), *(Part(name, _pick(year, name)) for name in PARTS[2:]))
 
     missing = tuple(p.name for p in parts if not p.known)
     currencies = {p.fact.currency for p in parts if p.fact}
@@ -146,6 +137,28 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         aid_not_counted=not_counted,
         net=net,
     )
+
+
+def _tuition_and_fees(year: list[Fact]) -> list[Part]:
+    """The first two parts: tuition and required fees, or the one amount that stands for both.
+
+    What a school publishes for international students comes first, as a pair or as one
+    amount, then what it publishes for any applicant.
+    """
+    tuition = _pick(year, "tuition")
+    fees = _pick(year, "required_fees")
+    international = [f for f in (tuition, fees) if f and f.applicant_type == "international"]
+    bundled = _latest(year, TUITION_AND_FEES, ("international",))
+    if len(international) == 2 or (tuition and fees and not bundled):
+        return [Part("tuition", tuition), Part("required_fees", fees)]
+    if not bundled and not international:
+        # A combined amount for any applicant can leave out what international students
+        # pay: it never replaces a part published for them.
+        bundled = _latest(year, TUITION_AND_FEES, ("any",))
+    if bundled:
+        # One amount for both: it replaces them, it is never added to either.
+        return [Part(TUITION_AND_FEES, bundled)]
+    return [Part("tuition", tuition), Part("required_fees", fees)]
 
 
 def _latest(facts: list[Fact], field: str, applicant_types: tuple[str, ...]) -> Fact | None:
