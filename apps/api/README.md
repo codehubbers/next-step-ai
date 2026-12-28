@@ -9,6 +9,15 @@ handling and answers. So far:
   issue #11). Grades are kept as the student gives them, with no conversion;
   test scores and budget are optional, and missing means unknown, never zero.
   Nothing is stored or logged. The schema is in `/openapi.json` as `Profile`.
+- The real yearly cost of a school for an international student
+  ([`cost.py`](src/nextstep_api/cost.py), issue #13): tuition, required fees,
+  housing and other living costs, each with the fact it comes from. A missing
+  part makes the total unknown and is named; `tuition_and_fees` replaces the
+  first two parts and is never added to them; the published
+  `cost_of_attendance` never fills a gap; only aid published for international
+  students is subtracted, and other aid is named but not counted. An unknown
+  total is never within budget and never cheaper. No HTTP route yet: matching
+  (#12) will call it.
 
 The API never imports `apps/worker`: it talks to it through the database and
 a queue. It does not use the database yet. When it does, the shared catalog
