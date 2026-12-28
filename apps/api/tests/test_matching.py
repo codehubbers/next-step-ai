@@ -8,7 +8,15 @@ YEAR = "2026-27"
 FETCHED = datetime(2026, 12, 1, tzinfo=UTC)
 
 
-def fact(field, value, *, applicant_type="any", status=None, academic_year=YEAR) -> Fact:
+def fact(
+    field,
+    value,
+    *,
+    applicant_type="any",
+    status=None,
+    academic_year=YEAR,
+    source_url="https://collegescorecard.ed.gov/school/?123",
+) -> Fact:
     known = value is not None if status is None else status == "known"
     return Fact(
         field=field,
@@ -17,7 +25,7 @@ def fact(field, value, *, applicant_type="any", status=None, academic_year=YEAR)
         currency=None,
         applicant_type=applicant_type,
         academic_year=academic_year,
-        source_url="https://collegescorecard.ed.gov/school/?123",
+        source_url=source_url,
         fetched_at=FETCHED,
     )
 
@@ -132,6 +140,28 @@ def test_with_two_scores_safety_needs_both_at_the_75th_percentile():
 def test_no_safety_without_a_published_75th_percentile():
     facts = [fact("admission_rate", 0.8), fact("sat_25th_percentile", 1200)]
     assert label(Scores(sat_total=1590), facts).label is Label.MATCH
+
+
+def test_the_25th_and_75th_percentiles_come_from_the_same_range():
+    # An international 25th percentile with only an all-applicants 75th one: mixing them
+    # gave a range of 1450 to 1400, and 1450 read as a Safety.
+    facts = [
+        fact("admission_rate", 0.6),
+        fact("sat_75th_percentile", 1400),
+        fact("sat_25th_percentile", 1450, applicant_type="international"),
+    ]
+    c = label(Scores(sat_total=1450), facts)
+    assert c.comparisons[0].p75 is None
+    assert c.label is Label.MATCH
+
+
+def test_a_75th_percentile_from_another_source_is_not_mixed_in():
+    facts = [
+        fact("admission_rate", 0.6),
+        fact("sat_25th_percentile", 1200, source_url="https://a.example/admissions"),
+        fact("sat_75th_percentile", 1300, source_url="https://b.example/profile"),
+    ]
+    assert label(Scores(sat_total=1350), facts).label is Label.MATCH
 
 
 def test_every_label_on_a_rate_for_all_applicants_says_so():

@@ -8,7 +8,7 @@ label carries the rules that produced it and the facts it read:
   percentile. The "or" is deliberate: a false reach costs the student less than a false
   safety.
 - Safety: admission rate of 50% or more, and the student's score at or above the school's
-  75th percentile.
+  75th percentile. Both percentiles come from the same source, for the same applicants.
 - Match: everything else with enough data.
 - Not enough data: no admission rate, or the student has a score and the school publishes no
   range for it. Listed apart, never labeled.
@@ -29,7 +29,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
-from nextstep_api.facts import Fact, for_international, of_year
+from nextstep_api.facts import Fact, for_international, latest, of_year
 
 # Thresholds of the first rules, to tune in phase 1.
 REACH_RATE = Decimal("0.20")
@@ -107,7 +107,15 @@ def _comparisons(year: list[Fact], scores: dict[Test, int]) -> tuple[Comparison,
         p25 = for_international(year, f"{test}_25th_percentile")
         if p25 is None:
             continue
-        p75 = for_international(year, f"{test}_75th_percentile")
+        # Both ends of the range come from the same source and the same applicants: an
+        # international 25th percentile next to an all-applicants 75th one is no range. Without
+        # a matching 75th percentile the score can still be a Reach, never a Safety.
+        same_range = [
+            f
+            for f in year
+            if f.source_url == p25.source_url and f.applicant_type == p25.applicant_type
+        ]
+        p75 = latest(same_range, f"{test}_75th_percentile", (p25.applicant_type,))
         found.append(Comparison(test, score, p25, p75))
     return tuple(found)
 
