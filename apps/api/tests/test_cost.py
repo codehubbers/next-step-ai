@@ -86,6 +86,28 @@ def test_the_combined_amount_is_not_added_to_known_fees():
     assert cost.total == Decimal(47000)
 
 
+def test_a_combined_amount_for_any_applicant_never_replaces_international_tuition():
+    # International tuition known, fees missing, the combined amount published only for any
+    # applicant: that amount may leave out what international students pay, so it is not
+    # used, and the fees stay missing.
+    facts = [
+        *full(tuition=..., required_fees=...),
+        fact("tuition", 30000, applicant_type="international"),
+        fact("tuition_and_fees", 9000),
+    ]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total is None
+    assert cost.missing == ("required_fees",)
+    assert budget_status(cost, Decimal(40000), "USD") is Budget.UNKNOWN
+
+
+def test_a_combined_amount_for_international_students_wins_over_parts_for_any_applicant():
+    facts = [*full(), fact("tuition_and_fees", 41000, applicant_type="international")]
+    cost = yearly_cost(facts, YEAR)
+    assert [p.name for p in cost.parts][0] == "tuition_and_fees"
+    assert cost.total == Decimal(56000)
+
+
 def test_the_published_total_never_fills_a_missing_part():
     facts = [*full(housing=...), fact("cost_of_attendance", 47000)]
     cost = yearly_cost(facts, YEAR)
@@ -96,6 +118,13 @@ def test_the_published_total_never_fills_a_missing_part():
 def test_an_international_value_wins_over_one_for_any_applicant():
     facts = [*full(), fact("tuition", 41000, applicant_type="international")]
     assert yearly_cost(facts, YEAR).total == Decimal(58000)
+
+
+def test_an_unknown_international_value_falls_back_to_the_one_for_any_applicant():
+    facts = [*full(), fact("housing", None, applicant_type="international", status="unknown")]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.missing == ()
+    assert cost.parts[2].fact.applicant_type == "any"
 
 
 def test_a_domestic_value_is_never_used():
@@ -127,7 +156,14 @@ def test_amounts_in_several_currencies_are_not_added():
     cost = yearly_cost(facts, YEAR)
     assert cost.missing == ()
     assert cost.total is None
+    # Nothing is missing, so the explanation needs another reason for the unknown total.
+    assert cost.currency_mismatch
     assert budget_status(cost, Decimal(100000), "USD") is Budget.UNKNOWN
+
+
+def test_parts_in_one_currency_are_no_currency_mismatch():
+    assert not yearly_cost(full(), YEAR).currency_mismatch
+    assert not yearly_cost(full(housing=...), YEAR).currency_mismatch
 
 
 def test_international_aid_is_shown_apart_and_subtracted_in_net():
@@ -137,6 +173,13 @@ def test_international_aid_is_shown_apart_and_subtracted_in_net():
     assert cost.international_aid.amount == Decimal(10000)
     assert cost.net == Decimal(37000)
     assert cost.aid_not_counted is None
+
+
+def test_aid_larger_than_the_total_brings_net_to_zero_not_below():
+    facts = [*full(), fact("aid", 60000, applicant_type="international")]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.international_aid.amount == Decimal(60000)
+    assert cost.net == Decimal(0)
 
 
 def test_domestic_aid_is_named_but_never_lowers_the_cost():

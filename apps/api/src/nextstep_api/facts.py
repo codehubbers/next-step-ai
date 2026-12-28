@@ -51,6 +51,10 @@ def for_international(facts: Iterable[Fact], field: str) -> Fact | None:
     A value published for international students wins over one for any applicant; a value
     for domestic students is never used. When several sources publish a known value, the
     most recently fetched one is used.
+
+    A value stored as unknown for international students also falls back to the one for
+    any applicant: "unknown" says a source didn't publish it, not that it differs, and the
+    value for any applicant covers international students unless they have their own.
     """
     facts = list(facts)
     return latest(facts, field, ("international",)) or latest(facts, field, ("any",))
