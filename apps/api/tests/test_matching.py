@@ -70,6 +70,12 @@ def test_exactly_20_percent_is_not_a_reach():
     assert label(SAT_1300, school(rate=0.2)).label is Label.MATCH
 
 
+def test_a_score_exactly_at_the_25th_percentile_is_not_a_reach():
+    c = label(Scores(sat_total=1200), school(rate=0.35))
+    assert c.label is Label.MATCH
+    assert Reason.SCORE_BELOW_25TH not in c.reasons
+
+
 def test_safety_needs_the_rate_and_the_score_at_the_75th_percentile():
     c = label(Scores(sat_total=1400), school(rate=0.5))
     assert c.label is Label.SAFETY
