@@ -91,7 +91,8 @@ class YearlyCost:
     # without saying international students get it), when there is no international aid.
     # The explanation says it exists and that it isn't counted; it never lowers the cost.
     aid_not_counted: Fact | None
-    # Total after international aid, or None when either is unknown.
+    # Total after international aid, or None when either is unknown. Never below zero: aid
+    # larger than the cost covers it, it doesn't pay the student (the aid is shown apart).
     net: Decimal | None
 
     @property
@@ -128,7 +129,7 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
     not_counted = None if aid.known else _latest(year, "aid", ("domestic", "any"))
     net = None
     if total is not None and aid.fact and aid.fact.currency == currency:
-        net = total - (aid.amount or Decimal(0))
+        net = max(total - (aid.amount or Decimal(0)), Decimal(0))
 
     return YearlyCost(
         academic_year=academic_year,

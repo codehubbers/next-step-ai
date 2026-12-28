@@ -167,6 +167,13 @@ def test_international_aid_is_shown_apart_and_subtracted_in_net():
     assert cost.aid_not_counted is None
 
 
+def test_aid_larger_than_the_total_brings_net_to_zero_not_below():
+    facts = [*full(), fact("aid", 60000, applicant_type="international")]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.international_aid.amount == Decimal(60000)
+    assert cost.net == Decimal(0)
+
+
 def test_domestic_aid_is_named_but_never_lowers_the_cost():
     facts = [*full(), fact("aid", 10000, applicant_type="domestic")]
     cost = yearly_cost(facts, YEAR)
