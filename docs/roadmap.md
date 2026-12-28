@@ -24,7 +24,7 @@ Taken in [discussion 1](https://github.com/codehubbers/next-step-ai/discussions/
 
 ## Open questions
 
-- **Profile conversation:** which grading systems do we support first, and how do we convert them without pretending to be exact?
+- **Profile conversation:** how do we convert grades between systems without pretending to be exact? Phase 1 doesn't need to: it stores grades exactly as the student gives them, with their system (US GPA, percentage, A-levels, IB, or other with a note), and converts nothing, because the first matching rules don't use grades ([#11](https://github.com/codehubbers/next-step-ai/issues/11)). Conversion needs a decision before any rule uses grades.
 - **Default model:** which small model, and what limits keep the free tier sustainable?
 - **Hosting:** where do the app, the API and the database run, and who pays for the default model?
 - **Hand-entered data:** how is a value entered by a contributor reviewed before students see it?
