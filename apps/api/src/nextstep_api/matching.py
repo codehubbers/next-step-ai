@@ -16,7 +16,7 @@ label carries the rules that produced it and the facts it read:
   is kept so the explanation can say why.
 
 Every label also carries the caveat that published admission rates cover all applicants, not
-international ones.
+international ones, unless the rate used is one published for international students.
 
 When the student has both an SAT and an ACT score, each one the school publishes a range for
 is compared, and the more cautious reading wins: one score below the 25th percentile is
@@ -118,7 +118,10 @@ def classify(scores: Scores | None, facts: Iterable[Fact], academic_year: str) -
     given = (scores or Scores()).given()
     rate = for_international(year, "admission_rate")
     comparisons = _comparisons(year, given)
-    caveats = (Caveat.RATES_COVER_ALL_APPLICANTS,)
+    # Published rates usually cover all applicants; a rate the school publishes for
+    # international students needs no such warning.
+    international_rate = rate is not None and rate.applicant_type == "international"
+    caveats = () if international_rate else (Caveat.RATES_COVER_ALL_APPLICANTS,)
 
     def result(label: Label, *reasons: Reason) -> Classification:
         return Classification(label, reasons, rate, comparisons, caveats)

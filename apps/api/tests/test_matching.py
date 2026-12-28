@@ -134,7 +134,7 @@ def test_no_safety_without_a_published_75th_percentile():
     assert label(Scores(sat_total=1590), facts).label is Label.MATCH
 
 
-def test_every_label_says_rates_cover_all_applicants():
+def test_every_label_on_a_rate_for_all_applicants_says_so():
     for scores, facts in [
         (SAT_1300, school(rate=0.1)),
         (SAT_1300, school()),
@@ -142,6 +142,13 @@ def test_every_label_says_rates_cover_all_applicants():
         (SAT_1300, school(rate=None)),
     ]:
         assert label(scores, facts).caveats == (Caveat.RATES_COVER_ALL_APPLICANTS,)
+
+
+def test_an_international_rate_carries_no_all_applicants_caveat():
+    facts = [*school(rate=None), fact("admission_rate", 0.3, applicant_type="international")]
+    c = label(SAT_1300, facts)
+    assert c.admission_rate.applicant_type == "international"
+    assert c.caveats == ()
 
 
 def test_the_label_keeps_the_facts_it_read():
