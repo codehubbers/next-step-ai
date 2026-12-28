@@ -257,6 +257,45 @@ def test_whole_number_gpa_is_still_accepted():
     assert response.json()["grades"]["gpa"] == 4.0
 
 
+def test_uk_is_stored_as_gb_and_repeats_are_dropped_after_the_alias():
+    response = check({"grades": A_LEVELS, "target_countries": ["uk", " UK ", "GB", "us"]})
+
+    assert response.status_code == 200
+    assert response.json()["target_countries"] == ["GB", "US"]
+
+
+def test_countries_we_have_no_data_for_are_still_valid():
+    # Coverage is matching's concern: a student may want countries the shortlist can't serve yet.
+    response = check({"grades": A_LEVELS, "target_countries": ["CA", "AU", "DE", "PK"]})
+
+    assert response.status_code == 200
+    assert response.json()["target_countries"] == ["CA", "AU", "DE", "PK"]
+
+
+@pytest.mark.parametrize("code", ["XX", "ZZ", "EU", "XK", "USA", "U"])
+def test_codes_that_are_not_an_iso_country_get_422(code):
+    response = check({"grades": A_LEVELS, "target_countries": ["US", code]})
+
+    assert response.status_code == 422
+    assert ("body", "target_countries", 1) in error_locations(response)
+    assert "ISO 3166-1" in response.json()["detail"][0]["msg"]
+
+
+def test_schema_still_publishes_the_two_letter_pattern():
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["Profile"]
+
+    assert schema["properties"]["target_countries"]["items"]["pattern"] == "^[A-Z]{2}$"
+
+
+def test_iso_list_has_every_assigned_code():
+    from nextstep_api.countries import ALIASES, ISO_3166_ALPHA_2
+
+    assert len(ISO_3166_ALPHA_2) == 249
+    assert all(len(code) == 2 and code.isupper() for code in ISO_3166_ALPHA_2)
+    assert all(target in ISO_3166_ALPHA_2 for target in ALIASES.values())
+    assert not set(ALIASES) & ISO_3166_ALPHA_2
+
+
 def test_profile_schema_is_published_for_the_web_app():
     schema = client.get("/openapi.json").json()
 
