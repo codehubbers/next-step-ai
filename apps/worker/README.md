@@ -57,15 +57,20 @@ completion rate.
 
 ### Running
 
+With [uv](https://docs.astral.sh/uv/), from `apps/worker`:
+
 ```sh
-pip install -e apps/worker[dev]            # installs the data-model package too
+uv sync --extra dev                        # installs the data-model package too
 export DATA_GOV_API_KEY=...                # free key from https://api.data.gov/signup/
 export DATABASE_URL=postgresql+psycopg://user:pass@host/db
 # Apply the catalog migrations (creates catalog.* and seeds fact_field):
-alembic -c packages/data-model/alembic.ini upgrade head
-nextstep-ingest-scorecard
+uv run alembic -c ../../packages/data-model/alembic.ini upgrade head
+uv run nextstep-ingest-scorecard
 ```
 
-Tests: `pytest apps/worker` against a PostgreSQL with pgvector (the catalog
+Plain `pip install -e .` doesn't work here: pip ignores `[tool.uv.sources]`
+and looks for `next-step-data` on PyPI, where it isn't published.
+
+Tests: `uv run pytest` against a PostgreSQL with pgvector (the catalog
 constraints are the rules under test). See `packages/data-model/README.md`
 for a one-line `docker run` to start one.
