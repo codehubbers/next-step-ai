@@ -82,6 +82,9 @@ class YearlyCost:
     currency: str | None
     # Names of the parts with no known value, for the explanation ("housing cost unknown").
     missing: tuple[str, ...]
+    # The known parts use several currencies, so they can't be added: with `missing`, the
+    # reason an unknown total gives in the explanation.
+    currency_mismatch: bool
     # Aid the school publishes for international students: shown apart, subtracted in `net`.
     international_aid: Part
     # Aid the school publishes for other applicants (domestic students, or all applicants
@@ -119,7 +122,7 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
     # Amounts in several currencies are not added: the total stays unknown.
     if not missing and len(currencies) == 1:
         total = sum((p.amount for p in parts if p.amount is not None), Decimal(0))
-        currency = currencies.pop()
+        (currency,) = currencies
 
     aid = Part("aid", _latest(year, "aid", ("international",)))
     not_counted = None if aid.known else _latest(year, "aid", ("domestic", "any"))
@@ -133,6 +136,7 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         total=total,
         currency=currency,
         missing=missing,
+        currency_mismatch=len(currencies) > 1,
         international_aid=aid,
         aid_not_counted=not_counted,
         net=net,

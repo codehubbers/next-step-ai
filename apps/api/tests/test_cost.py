@@ -148,7 +148,14 @@ def test_amounts_in_several_currencies_are_not_added():
     cost = yearly_cost(facts, YEAR)
     assert cost.missing == ()
     assert cost.total is None
+    # Nothing is missing, so the explanation needs another reason for the unknown total.
+    assert cost.currency_mismatch
     assert budget_status(cost, Decimal(100000), "USD") is Budget.UNKNOWN
+
+
+def test_parts_in_one_currency_are_no_currency_mismatch():
+    assert not yearly_cost(full(), YEAR).currency_mismatch
+    assert not yearly_cost(full(housing=...), YEAR).currency_mismatch
 
 
 def test_international_aid_is_shown_apart_and_subtracted_in_net():
