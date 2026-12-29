@@ -51,11 +51,10 @@ Matching, comparison and checklists never call it. Endpoints that need a model
 ```python
 from nextstep_api.gateway import CallerDep, GatewayDep
 
+
 @router.post("/example")
 async def example(caller: CallerDep, gateway: GatewayDep) -> dict[str, str]:
-    result = await gateway.complete(
-        [{"role": "user", "content": "..."}], caller
-    )
+    result = await gateway.complete([{"role": "user", "content": "..."}], caller)
     return {"text": result.text, "model": result.model}
 ```
 
