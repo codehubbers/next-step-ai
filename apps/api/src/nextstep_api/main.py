@@ -1,4 +1,5 @@
 import math
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -8,9 +9,23 @@ from fastapi.responses import JSONResponse
 
 from nextstep_api import gateway, profile
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Build the gateway at startup so an invalid NEXTSTEP_LLM_* env value fails at boot, not on
+    the first student's request. Building it makes no network call and needs no key present."""
+    app.state.llm_gateway = gateway.Gateway()
+    yield
+
+
 # One schema per model in /openapi.json (no Profile-Input / Profile-Output split), so the web
 # app generates a single type for each contract.
-app = FastAPI(title="Next Step AI API", version="0.1.0", separate_input_output_schemas=False)
+app = FastAPI(
+    title="Next Step AI API",
+    version="0.1.0",
+    separate_input_output_schemas=False,
+    lifespan=lifespan,
+)
 app.include_router(profile.router)
 gateway.add_gateway_exception_handlers(app)
 

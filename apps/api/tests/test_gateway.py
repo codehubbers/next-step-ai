@@ -411,3 +411,113 @@ def test_http_errors_are_429_with_retry_after_and_503_without_secrets(llm_calls)
     assert failed.status_code == 503
     assert failed.json()["detail"]["error"] == "model_unavailable"
     assert secret not in failed.text
+
+
+# Follow-up from Mike's review: unmetered usage, IPv6 /64, input cap, startup check.
+
+
+@pytest.mark.parametrize("usage_kind", ["none", "zero_tokens"])
+def test_missing_or_zero_usage_keeps_reservation_and_hits_budget(
+    llm_calls, monkeypatch, usage_kind
+):
+    async def unmetered(**kwargs):
+        llm_calls.calls.append(kwargs)
+        if usage_kind == "none":
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+                usage=None,
+                model="m",
+            )
+        return fake_response(prompt=0, completion=0)
+
+    monkeypatch.setattr(gateway_module.litellm, "acompletion", unmetered)
+    # Default max_tokens (800) + 50 estimated prompt tokens reserve $0.0165 per call.
+    # With a $0.05 daily budget only 3 such calls fit ($0.0495); a 4th must be refused.
+    gw = Gateway(GatewayConfig(daily_budget_usd=0.05))
+
+    for _ in range(3):
+        result = run(gw.complete(MESSAGES, CALLER))
+        assert result.cost_usd == pytest.approx(0.0165)
+    with pytest.raises(GatewayLimitExceeded) as err:
+        run(gw.complete(MESSAGES, CALLER))
+    assert err.value.reason == "daily_budget_exceeded"
+    assert len(llm_calls.calls) == 3
+    assert sum(gw._daily_spend.values()) == pytest.approx(0.0495)
+    assert gw._events[f"s:{CALLER.session_id}"][0].tokens == 850  # reservation kept, not 0
+
+
+def test_ipv6_limits_are_keyed_by_slash_64(llm_calls):
+    gw = Gateway(GatewayConfig(session_requests_per_window=50, ip_requests_per_window=3))
+
+    for i, addr in enumerate(["2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:1:2::3"]):
+        run(gw.complete(MESSAGES, Caller(session_id=f"session-{i:024d}", ip=addr)))
+    # 4th address inside the same /64: refused by the IP limit.
+    with pytest.raises(GatewayLimitExceeded) as err:
+        run(gw.complete(MESSAGES, Caller(session_id="session-ipv6-4th", ip="2001:db8:1:2::14")))
+    assert err.value.reason == "ip_request_limit"
+    assert len(llm_calls.calls) == 3
+
+    # A different /64 is unaffected.
+    run(gw.complete(MESSAGES, Caller(session_id="session-ipv6-5th", ip="2001:db8:1:3::1")))
+    assert len(llm_calls.calls) == 4
+
+
+def test_ipv4_mapped_ipv6_shares_the_ipv4_limit(llm_calls):
+    gw = Gateway(GatewayConfig(session_requests_per_window=50, ip_requests_per_window=2))
+
+    run(gw.complete(MESSAGES, Caller(session_id="session-mapped-1", ip="::ffff:203.0.113.10")))
+    run(gw.complete(MESSAGES, Caller(session_id="session-plain-1", ip="203.0.113.10")))
+    with pytest.raises(GatewayLimitExceeded) as err:
+        run(gw.complete(MESSAGES, Caller(session_id="session-mapped-2", ip="::ffff:203.0.113.10")))
+    assert err.value.reason == "ip_request_limit"
+    assert len(llm_calls.calls) == 2
+
+
+def test_max_input_tokens_refuses_before_reserving_or_calling(llm_calls, monkeypatch):
+    gw = Gateway(GatewayConfig(max_input_tokens=100))
+    monkeypatch.setattr(gateway_module.litellm, "token_counter", lambda *, model, messages: 101)
+
+    with pytest.raises(gateway_module.GatewayInputTooLarge) as err:
+        run(gw.complete(MESSAGES, CALLER))
+    assert err.value.max_input_tokens == 100
+    assert llm_calls.calls == []
+    assert gw._daily_spend == {} and gw._events == {}
+
+    monkeypatch.setattr(gateway_module.litellm, "token_counter", lambda *, model, messages: 100)
+    run(gw.complete(MESSAGES, CALLER))  # exactly at the limit is allowed
+    assert len(llm_calls.calls) == 1
+
+
+def test_http_oversized_input_gets_413(llm_calls, monkeypatch):
+    client = make_client(Gateway(GatewayConfig(max_input_tokens=60)))
+    monkeypatch.setattr(gateway_module.litellm, "token_counter", lambda *, model, messages: 61)
+    response = client.post(
+        "/test-call", headers={"X-Session-Id": "3f6b9c1e-2a4d-4e8f-9b1c-0123456789ab"}
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"]["error"] == "input_too_large"
+    assert response.json()["detail"]["max_input_tokens"] == 60
+    assert llm_calls.calls == []
+
+
+def test_startup_builds_gateway_in_lifespan_and_fails_fast_on_bad_env(monkeypatch):
+    from nextstep_api.main import app
+
+    monkeypatch.delenv("NEXTSTEP_LLM_MAX_INPUT_TOKENS", raising=False)
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert isinstance(app.state.llm_gateway, Gateway)
+
+    monkeypatch.setenv("NEXTSTEP_LLM_MAX_INPUT_TOKENS", "0")
+    with pytest.raises(ValueError):
+        with TestClient(app):
+            pass
+
+
+def test_litellm_version_floor_excludes_compromised_releases():
+    import tomllib
+    from pathlib import Path
+
+    pyproject = tomllib.loads(Path("pyproject.toml").read_text())
+    specs = pyproject["project"]["dependencies"]
+    assert "litellm>=1.115.1" in specs

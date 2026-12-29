@@ -13,17 +13,21 @@ Rules this module keeps:
   IP limit catches someone who rotates session IDs (set higher than the session limit, because
   several students can share one school or home IP). With accounts in phase 2, call sites pass a
   user id in place of the session id and the rest of the gateway doesn't change.
-- Cost guardrails bound four things at once: output tokens per call (clamped to a ceiling), input
-  + output tokens per window, requests per window, and a daily USD spend ceiling on the default
-  model. Tokens and spend are reserved before the call and reconciled with real usage afterwards.
+- Cost guardrails bound five things at once: input tokens per call (`max_input_tokens`), output
+  tokens per call (`max_tokens` clamped to a ceiling), input + output tokens per window, requests
+  per window, and a daily USD spend ceiling on the default model. Tokens and spend are reserved
+  before the call and reconciled with real usage afterwards. If a response omits token usage or
+  reports zero tokens, its reservation is kept charged — unmetered responses are never free.
   A failed provider call releases its token and spend reservation (the student shouldn't pay for
   our failed call), but keeps its request count so retries can't hammer a failing provider.
 - Keys never appear in logs, config reprs or HTTP error bodies. Provider errors can echo a key or
   part of a prompt, so their messages are never passed through: logs get the exception class name
   only, and callers get a fixed, generic message. Prompts and profiles are never logged either.
 - The IP comes from `request.client.host`, the direct peer, and `X-Forwarded-For` is deliberately
-  ignored (a caller could forge it to dodge per-IP limits). If #29 puts a reverse proxy in front,
-  add an explicit trusted-proxy setting rather than trusting that header by default.
+  ignored (a caller could forge it to dodge per-IP limits). IPv6 callers are keyed by /64 network,
+  since one home or school line gets a whole /64 and rotating addresses inside it is trivial; IPv4
+  callers are keyed by address (IPv4-mapped IPv6 collapses to IPv4). If #29 puts a reverse proxy
+  in front, add an explicit trusted-proxy setting rather than trusting that header by default.
 
 In-memory counters are per API process, which is enough for the single-process phase 1 service;
 running several API instances later needs a shared store (for example Redis) behind this class.
@@ -32,6 +36,7 @@ running several API instances later needs a shared store (for example Redis) beh
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import math
 import os
@@ -66,6 +71,7 @@ class GatewayConfig:
     model: str = "gpt-4o-mini"
     api_key: str | None = field(default=None, repr=False)
     max_tokens_per_call: int = 800
+    max_input_tokens: int = 32_000
     timeout_seconds: float = 30.0
     window_seconds: float = 3600.0
     session_requests_per_window: int = 30
@@ -79,6 +85,7 @@ class GatewayConfig:
             raise _ConfigError("model must not be empty")
         positive_ints = {
             "max_tokens_per_call": self.max_tokens_per_call,
+            "max_input_tokens": self.max_input_tokens,
             "session_requests_per_window": self.session_requests_per_window,
             "ip_requests_per_window": self.ip_requests_per_window,
             "session_tokens_per_window": self.session_tokens_per_window,
@@ -106,6 +113,9 @@ class GatewayConfig:
             api_key=env.get("NEXTSTEP_LLM_API_KEY") or None,
             max_tokens_per_call=_int_env(
                 env, "NEXTSTEP_LLM_MAX_TOKENS", defaults.max_tokens_per_call
+            ),
+            max_input_tokens=_int_env(
+                env, "NEXTSTEP_LLM_MAX_INPUT_TOKENS", defaults.max_input_tokens
             ),
             timeout_seconds=_float_env(
                 env, "NEXTSTEP_LLM_TIMEOUT_SECONDS", defaults.timeout_seconds
@@ -182,6 +192,14 @@ class GatewayUnavailable(Exception):
         super().__init__("model provider unavailable")
 
 
+class GatewayInputTooLarge(Exception):
+    """Estimated prompt tokens exceed max_input_tokens; no provider call is made."""
+
+    def __init__(self, max_input_tokens: int) -> None:
+        super().__init__("input exceeds max_input_tokens")
+        self.max_input_tokens = max_input_tokens
+
+
 @dataclass
 class _WindowEvent:
     timestamp: float
@@ -194,7 +212,21 @@ class _Reservation:
 
     event: _WindowEvent
     day: str
+    reserved_tokens: int
     reserved_cost: float
+
+
+def normalize_ip_key(ip: str) -> str:
+    """Key for per-IP limits: exact IPv4, /64 prefix for IPv6, IPv4-mapped IPv6 folded to IPv4."""
+    try:
+        addr = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        return f"raw:{ip}"
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return f"v4:{addr.ipv4_mapped}"
+        return f"v6:{ipaddress.ip_network(f'{addr}/64', strict=False)}"
+    return f"v4:{addr}"
 
 
 class Gateway:
@@ -225,7 +257,8 @@ class Gateway:
         max_tokens: int | None = None,
         response_format: dict[str, Any] | None = None,
     ) -> GatewayResult:
-        """Make one limited model call, or raise GatewayLimitExceeded / GatewayUnavailable."""
+        """Make one limited model call; raises GatewayLimitExceeded, GatewayInputTooLarge or
+        GatewayUnavailable without exposing provider errors."""
         if not messages:
             raise ValueError("messages must not be empty")
         budget = (
@@ -236,6 +269,8 @@ class Gateway:
         if budget <= 0:
             raise ValueError("max_tokens must be positive")
         prompt_estimate = self._estimate_input_tokens(messages)
+        if prompt_estimate > self.config.max_input_tokens:
+            raise GatewayInputTooLarge(self.config.max_input_tokens)
         reserved_tokens = prompt_estimate + budget
         # If LiteLLM has no price for the model, the USD budget can't measure it, so fall back
         # to a conservative per-token floor rather than letting unmetered spend bypass the cap.
@@ -246,7 +281,7 @@ class Gateway:
             self._prune(now)
             reservation = self._reserve(
                 session_key=f"s:{caller.session_id}",
-                ip_key=f"i:{caller.ip}",
+                ip_key=f"i:{normalize_ip_key(caller.ip)}",
                 now=now,
                 day=self._day(now),
                 reserved_tokens=reserved_tokens,
@@ -276,7 +311,18 @@ class Gateway:
 
         prompt_tokens, completion_tokens, cost_usd = self._usage_of(response)
         async with self._lock:
-            self._reconcile(reservation, prompt_tokens + completion_tokens, cost_usd)
+            if prompt_tokens + completion_tokens <= 0:
+                # Missing or all-zero usage must not overwrite a real reservation with 0:
+                # keep the reserved tokens and reserved USD spend charged for this call.
+                logger.warning("LLM response reported no token usage; keeping reservation charged")
+                self._reconcile(
+                    reservation,
+                    reservation.reserved_tokens,
+                    reservation.reserved_cost,
+                )
+                cost_usd = reservation.reserved_cost
+            else:
+                self._reconcile(reservation, prompt_tokens + completion_tokens, cost_usd)
         return GatewayResult(
             text=self._text_of(response),
             model=getattr(response, "model", None) or self.config.model,
@@ -341,7 +387,12 @@ class Gateway:
         self._events[session_key] = session_events
         self._events[ip_key] = ip_events
         self._daily_spend[day] = spent_today + reserved_cost
-        return _Reservation(event=event, day=day, reserved_cost=reserved_cost)
+        return _Reservation(
+            event=event,
+            day=day,
+            reserved_tokens=reserved_tokens,
+            reserved_cost=reserved_cost,
+        )
 
     def _reconcile(self, reservation: _Reservation, actual_tokens: int, actual_cost: float) -> None:
         reservation.event.tokens = actual_tokens
@@ -401,6 +452,8 @@ class Gateway:
         usage = getattr(response, "usage", None)
         prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
         completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+        if prompt_tokens + completion_tokens <= 0:
+            return 0, 0, 0.0
         try:
             cost = float(litellm.completion_cost(completion_response=response))
             if cost > 0:
@@ -465,6 +518,19 @@ def add_gateway_exception_handlers(app: FastAPI) -> None:
                 "detail": {"error": exc.reason, "retry_after_seconds": exc.retry_after_seconds}
             },
             headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
+
+    @app.exception_handler(GatewayInputTooLarge)
+    async def _input_too_large(_request: Request, exc: GatewayInputTooLarge) -> JSONResponse:
+        return JSONResponse(
+            status_code=413,
+            content={
+                "detail": {
+                    "error": "input_too_large",
+                    "max_input_tokens": exc.max_input_tokens,
+                    "message": "That message is too long for the free model limit.",
+                }
+            },
         )
 
     @app.exception_handler(GatewayUnavailable)

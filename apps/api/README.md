@@ -74,6 +74,7 @@ default model is a gateway setting, not a code change:
 | `NEXTSTEP_LLM_MODEL` | `gpt-4o-mini` | Default small model (env-configurable until the roadmap's model question is settled) |
 | `NEXTSTEP_LLM_API_KEY` | unset | Project key for the default model; unset lets LiteLLM read its usual provider env var (e.g. `OPENAI_API_KEY`) |
 | `NEXTSTEP_LLM_MAX_TOKENS` | `800` | Max output tokens per call (caller requests above this are clamped down) |
+| `NEXTSTEP_LLM_MAX_INPUT_TOKENS` | `32000` | Max estimated input tokens per prompt (refused with 413 before calling the model) |
 | `NEXTSTEP_LLM_TIMEOUT_SECONDS` | `30` | Per-call provider timeout |
 | `NEXTSTEP_LLM_WINDOW_SECONDS` | `3600` | Sliding window for request and token limits |
 | `NEXTSTEP_LLM_SESSION_REQUESTS` | `30` | Requests per session per window |
@@ -84,6 +85,11 @@ default model is a gateway setting, not a code change:
 
 Notes:
 
+- The gateway is built at API startup (`lifespan` in `main.py`), so an invalid
+  `NEXTSTEP_LLM_*` setting fails when the server boots, not on the first request.
+- Per-IP limits key IPv6 by `/64` (and fold IPv4-mapped IPv6 into IPv4) so rotating
+  addresses inside one line's prefix doesn't reset limits. If a response omits token
+  usage or reports 0 tokens, its reserved tokens and cost stay charged.
 - Limits and spend counters are in memory per API process — fine for the
   single-process phase 1 service. Running multiple instances later needs a shared
   store. In phase 2, limits become per-user (`Caller.session_id` carries the user

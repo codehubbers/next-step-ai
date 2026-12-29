@@ -1301,7 +1301,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.168" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = ">=2.18" },
-    { name = "litellm", specifier = ">=1.60" },
+    { name = "litellm", specifier = ">=1.115.1" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
