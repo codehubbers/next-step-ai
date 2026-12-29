@@ -116,7 +116,10 @@ def _pick(facts: list[Fact], field: str) -> Fact | None:
 
 def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
     """The real yearly cost for an international student, from one school's facts."""
-    year = [f for f in facts if f.academic_year == academic_year]
+    # Every value here is an amount of money: one without a currency can't be added or
+    # compared, so it counts as unknown. The catalog refuses such a row (ADR 0003); this keeps
+    # a bad row mapping from giving a total that `cheaper` would rank.
+    year = [f for f in facts if f.academic_year == academic_year and f.currency is not None]
 
     parts = (*_tuition_and_fees(year), *(Part(name, _pick(year, name)) for name in PARTS[2:]))
 
