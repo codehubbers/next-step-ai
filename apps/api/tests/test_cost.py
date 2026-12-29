@@ -166,6 +166,41 @@ def test_parts_in_one_currency_are_no_currency_mismatch():
     assert not yearly_cost(full(housing=...), YEAR).currency_mismatch
 
 
+def test_a_known_amount_without_a_currency_counts_as_missing():
+    # The catalog refuses such a row (ADR 0003), but a bad row mapping must not give a total
+    # that can be ranked: an amount with no currency can't be added or compared.
+    facts = [*full(housing=...), fact("housing", 9000, currency=None)]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.missing == ("housing",)
+    assert cost.total is None
+    assert cost.currency is None
+    assert cheaper(cost, yearly_cost(full(), YEAR)) is None
+
+
+def test_aid_without_a_currency_is_not_subtracted():
+    facts = [*full(), fact("aid", 10000, applicant_type="international", currency=None)]
+    cost = yearly_cost(facts, YEAR)
+    assert not cost.international_aid.known
+    assert cost.net is None
+
+
+def test_aid_in_another_currency_is_not_subtracted_and_says_why():
+    facts = [*full(), fact("aid", 10000, applicant_type="international", currency="EUR")]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total == Decimal(47000)
+    assert cost.net is None
+    # Nothing is missing and the parts share one currency: this is the reason net is unknown.
+    assert cost.missing == ()
+    assert not cost.currency_mismatch
+    assert cost.aid_currency_mismatch
+
+
+def test_aid_in_the_currency_of_the_total_is_no_aid_currency_mismatch():
+    facts = [*full(), fact("aid", 10000, applicant_type="international")]
+    assert not yearly_cost(facts, YEAR).aid_currency_mismatch
+    assert not yearly_cost(full(), YEAR).aid_currency_mismatch
+
+
 def test_international_aid_is_shown_apart_and_subtracted_in_net():
     facts = [*full(), fact("aid", 10000, applicant_type="international")]
     cost = yearly_cost(facts, YEAR)
