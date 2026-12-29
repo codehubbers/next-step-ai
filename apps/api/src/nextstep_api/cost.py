@@ -91,6 +91,9 @@ class YearlyCost:
     # without saying international students get it), when there is no international aid.
     # The explanation says it exists and that it isn't counted; it never lowers the cost.
     aid_not_counted: Fact | None
+    # International aid is in another currency than the total, so it isn't subtracted: with
+    # a known total, the reason `net` is unknown in the explanation.
+    aid_currency_mismatch: bool
     # Total after international aid, or None when either is unknown. Never below zero: aid
     # larger than the cost covers it, it doesn't pay the student (the aid is shown apart).
     net: Decimal | None
@@ -134,8 +137,11 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
 
     aid = Part("aid", _latest(year, "aid", ("international",)))
     not_counted = None if aid.known else _latest(year, "aid", ("domestic", "any"))
+    aid_currency_mismatch = (
+        total is not None and aid.fact is not None and aid.fact.currency != currency
+    )
     net = None
-    if total is not None and aid.fact and aid.fact.currency == currency:
+    if total is not None and aid.fact and not aid_currency_mismatch:
         net = max(total - (aid.amount or Decimal(0)), Decimal(0))
 
     return YearlyCost(
@@ -147,6 +153,7 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         currency_mismatch=len(currencies) > 1,
         international_aid=aid,
         aid_not_counted=not_counted,
+        aid_currency_mismatch=aid_currency_mismatch,
         net=net,
     )
 

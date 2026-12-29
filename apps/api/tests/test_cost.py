@@ -183,6 +183,23 @@ def test_aid_without_a_currency_is_not_subtracted():
     assert cost.net is None
 
 
+def test_aid_in_another_currency_is_not_subtracted_and_says_why():
+    facts = [*full(), fact("aid", 10000, applicant_type="international", currency="EUR")]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total == Decimal(47000)
+    assert cost.net is None
+    # Nothing is missing and the parts share one currency: this is the reason net is unknown.
+    assert cost.missing == ()
+    assert not cost.currency_mismatch
+    assert cost.aid_currency_mismatch
+
+
+def test_aid_in_the_currency_of_the_total_is_no_aid_currency_mismatch():
+    facts = [*full(), fact("aid", 10000, applicant_type="international")]
+    assert not yearly_cost(facts, YEAR).aid_currency_mismatch
+    assert not yearly_cost(full(), YEAR).aid_currency_mismatch
+
+
 def test_international_aid_is_shown_apart_and_subtracted_in_net():
     facts = [*full(), fact("aid", 10000, applicant_type="international")]
     cost = yearly_cost(facts, YEAR)
