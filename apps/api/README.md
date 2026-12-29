@@ -40,3 +40,56 @@ uv run pytest
 ```
 
 CI runs the same three checks: [`.github/workflows/api.yml`](../../.github/workflows/api.yml).
+
+## Model gateway (issue #10, ADR 0002)
+
+`src/nextstep_api/gateway.py` is the only path to a model (`litellm.acompletion`).
+Matching, comparison and checklists never call it. Endpoints that need a model
+(such as shortlist explanations, #15) depend on `GatewayDep` and `CallerDep`, and
+`main.py` already registers the gateway's error handlers:
+
+```python
+from nextstep_api.gateway import CallerDep, GatewayDep
+
+@router.post("/example")
+async def example(caller: CallerDep, gateway: GatewayDep) -> dict[str, str]:
+    result = await gateway.complete(
+        [{"role": "user", "content": "..."}], caller
+    )
+    return {"text": result.text, "model": result.model}
+```
+
+Callers pass `X-Session-Id` (a random id the web app keeps in `sessionStorage`,
+for example `crypto.randomUUID()` — never a personal detail). If the browser calls
+the API directly (option A in #29), CORS must list `X-Session-Id` under
+`allow_headers`. The gateway limits per session and per IP, so it uses
+`request.client.host` and ignores `X-Forwarded-For` (which callers can forge).
+If #29 picks a reverse proxy (option B) instead, add an explicit trusted-proxy
+setting before relying on per-IP limits.
+
+All settings come from the environment (`GatewayConfig.from_env()`), and the
+default model is a gateway setting, not a code change:
+
+| Variable | Default | What it bounds |
+| --- | --- | --- |
+| `NEXTSTEP_LLM_MODEL` | `gpt-4o-mini` | Default small model (env-configurable until the roadmap's model question is settled) |
+| `NEXTSTEP_LLM_API_KEY` | unset | Project key for the default model; unset lets LiteLLM read its usual provider env var (e.g. `OPENAI_API_KEY`) |
+| `NEXTSTEP_LLM_MAX_TOKENS` | `800` | Max output tokens per call (caller requests above this are clamped down) |
+| `NEXTSTEP_LLM_TIMEOUT_SECONDS` | `30` | Per-call provider timeout |
+| `NEXTSTEP_LLM_WINDOW_SECONDS` | `3600` | Sliding window for request and token limits |
+| `NEXTSTEP_LLM_SESSION_REQUESTS` | `30` | Requests per session per window |
+| `NEXTSTEP_LLM_IP_REQUESTS` | `90` | Requests per IP per window (higher, since students share school/home IPs) |
+| `NEXTSTEP_LLM_SESSION_TOKENS` | `120000` | Input + output tokens per session per window |
+| `NEXTSTEP_LLM_IP_TOKENS` | `360000` | Input + output tokens per IP per window |
+| `NEXTSTEP_LLM_DAILY_BUDGET_USD` | `5.0` | Daily ceiling on default-model spend across all callers (UTC days) |
+
+Notes:
+
+- Limits and spend counters are in memory per API process — fine for the
+  single-process phase 1 service. Running multiple instances later needs a shared
+  store. In phase 2, limits become per-user (`Caller.session_id` carries the user
+  id); BYOK keys follow [ADR 0006](../../docs/adr/0006-bring-your-own-key.md).
+- Prompts, profiles and keys are never logged. Provider error text is never
+  passed back to clients (it can echo a key); clients get a generic 503, and limits
+  get a 429 with `Retry-After`. LiteLLM telemetry is turned off. Failed provider
+  calls refund their token/spend reservation but still count toward request limits.

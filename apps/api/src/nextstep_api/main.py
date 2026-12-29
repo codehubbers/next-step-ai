@@ -6,12 +6,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from nextstep_api import profile
+from nextstep_api import gateway, profile
 
 # One schema per model in /openapi.json (no Profile-Input / Profile-Output split), so the web
 # app generates a single type for each contract.
 app = FastAPI(title="Next Step AI API", version="0.1.0", separate_input_output_schemas=False)
 app.include_router(profile.router)
+gateway.add_gateway_exception_handlers(app)
 
 
 def _json_safe(value: Any) -> Any:
