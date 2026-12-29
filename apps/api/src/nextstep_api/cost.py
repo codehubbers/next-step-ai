@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
-from nextstep_api.facts import Fact, for_international, latest, of_year
+from nextstep_api.facts import Fact, for_international, latest, of_cycle
 
 # The parts of the yearly cost, in the order of the formula.
 PARTS = ("tuition", "required_fees", "housing", "other_living_costs")
@@ -55,7 +55,7 @@ class Budget(StrEnum):
 
 @dataclass(frozen=True)
 class YearlyCost:
-    """The yearly cost of one school for one academic year, with where each part comes from."""
+    """The yearly cost for an admission cycle, with where each part comes from."""
 
     academic_year: str
     # The parts that were added, in the order of the formula. When the school publishes
@@ -85,8 +85,8 @@ class YearlyCost:
 
 
 def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
-    """The real yearly cost for an international student, from one school's facts."""
-    year = of_year(facts, academic_year)
+    """The cost for an admission cycle, from each cost part's latest available cohort."""
+    year = of_cycle(facts, academic_year)
 
     parts = (
         *_tuition_and_fees(year),

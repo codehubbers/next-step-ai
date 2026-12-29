@@ -21,10 +21,11 @@ handling and answers. So far:
 - The matching rules ([`matching.py`](src/nextstep_api/matching.py), issue
   #12): reach, match, safety or not enough data, from the admission rate and the
   student's SAT or ACT score against the school's 25th and 75th percentiles.
-  Each label keeps the reasons and the facts behind it, and the caveat that
-  admission rates cover all applicants. A student without a score is matched on
-  the rate alone and never gets Safety. Thresholds are constants, to tune
-  against real cases.
+  Scorecard's reading and math endpoints are summed when no combined SAT range
+  exists, with an explicit approximation caveat. Matching and cost both accept
+  an admission cycle and select each field's latest available cohort, keeping
+  the real cohort year on the source facts. A student without a score is
+  matched on the rate alone and never gets Safety.
 
 The API never imports `apps/worker`: it talks to it through the database and
 a queue. It does not use the database yet. When it does, the shared catalog

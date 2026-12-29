@@ -8,7 +8,7 @@ label carries the rules that produced it and the facts it read:
   percentile. The "or" is deliberate: a false reach costs the student less than a false
   safety.
 - Safety: admission rate of 50% or more, and the student's score at or above the school's
-  75th percentile. Both percentiles come from the same source, for the same applicants.
+  75th percentile. Both percentiles come from the same source, applicants and cohort.
 - Match: everything else with enough data.
 - Not enough data: no admission rate, or the student has a score and the school publishes no
   range for it. Listed apart, never labeled.
@@ -21,6 +21,10 @@ international ones, unless the rate used is one published for international stud
 When the student has both an SAT and an ACT score, each one the school publishes a range for
 is compared, and the more cautious reading wins: one score below the 25th percentile is
 enough for Reach, and Safety needs every compared score at or above the 75th percentile.
+
+Scorecard publishes SAT percentiles by section. When no combined range exists, the reading
+and math endpoints are summed for a rough total range. A sum of percentiles is not a
+percentile of the sum, so every such comparison carries SAT_RANGE_IS_APPROXIMATE.
 """
 
 from collections.abc import Iterable
@@ -29,7 +33,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
 
-from nextstep_api.facts import Fact, for_international, latest, of_year
+from nextstep_api.facts import Fact, for_international, latest, of_cycle
 
 # Thresholds of the first rules, to tune in phase 1.
 REACH_RATE = Decimal("0.20")
@@ -59,6 +63,7 @@ class Reason(StrEnum):
 
 class Caveat(StrEnum):
     RATES_COVER_ALL_APPLICANTS = "admission_rates_cover_all_applicants_not_internationals"
+    SAT_RANGE_IS_APPROXIMATE = "sat_total_range_is_sum_of_section_percentiles"
 
 
 @dataclass(frozen=True)
@@ -75,12 +80,13 @@ class Scores:
 
 @dataclass(frozen=True)
 class Comparison:
-    """One of the student's scores against the school's published range."""
+    """One score against a published range or an approximate SAT total range."""
 
     test: Test
     score: int
     p25: Fact
     p75: Fact | None
+    sums_sat_sections: bool = False
 
     @property
     def below_25th(self) -> bool:
@@ -101,38 +107,76 @@ class Classification:
     caveats: tuple[Caveat, ...]
 
 
+def _same_range(year: list[Fact], anchor: Fact) -> list[Fact]:
+    return [
+        f
+        for f in year
+        if f.source_url == anchor.source_url
+        and f.applicant_type == anchor.applicant_type
+        and f.academic_year == anchor.academic_year
+    ]
+
+
+def _summed_sat_percentile(year: list[Fact], percentile: str) -> Fact | None:
+    """An approximate SAT total endpoint from reading and math in one published range."""
+    reading = for_international(year, f"sat_reading_{percentile}_percentile")
+    if reading is None:
+        return None
+    math = latest(
+        _same_range(year, reading),
+        f"sat_math_{percentile}_percentile",
+        (reading.applicant_type,),
+    )
+    if math is None:
+        return None
+    return Fact(
+        field=f"sat_{percentile}_percentile",
+        status="known",
+        value=reading.value + math.value,
+        currency=None,
+        applicant_type=reading.applicant_type,
+        academic_year=reading.academic_year,
+        source_url=reading.source_url,
+        fetched_at=max(reading.fetched_at, math.fetched_at),
+    )
+
+
 def _comparisons(year: list[Fact], scores: dict[Test, int]) -> tuple[Comparison, ...]:
     found = []
     for test, score in scores.items():
         p25 = for_international(year, f"{test}_25th_percentile")
+        sums_sat_sections = False
+        if test == "sat" and p25 is None:
+            p25 = _summed_sat_percentile(year, "25th")
+            sums_sat_sections = p25 is not None
         if p25 is None:
             continue
-        # Both ends of the range come from the same source and the same applicants: an
-        # international 25th percentile next to an all-applicants 75th one is no range. Without
-        # a matching 75th percentile the score can still be a Reach, never a Safety.
-        same_range = [
-            f
-            for f in year
-            if f.source_url == p25.source_url and f.applicant_type == p25.applicant_type
-        ]
-        p75 = latest(same_range, f"{test}_75th_percentile", (p25.applicant_type,))
-        found.append(Comparison(test, score, p25, p75))
+        # Both ends come from one source, applicant type and cohort. Without a matching 75th
+        # percentile the score can still be a Reach, never a Safety.
+        same_range = _same_range(year, p25)
+        if sums_sat_sections:
+            p75 = _summed_sat_percentile(same_range, "75th")
+        else:
+            p75 = latest(same_range, f"{test}_75th_percentile", (p25.applicant_type,))
+        found.append(Comparison(test, score, p25, p75, sums_sat_sections))
     return tuple(found)
 
 
 def classify(scores: Scores | None, facts: Iterable[Fact], academic_year: str) -> Classification:
-    """The label of one school for one student, with the reasons and facts behind it."""
-    year = of_year(facts, academic_year)
+    """The label for an admission cycle, with the reasons and source facts behind it."""
+    cycle = of_cycle(facts, academic_year)
     given = (scores or Scores()).given()
-    rate = for_international(year, "admission_rate")
-    comparisons = _comparisons(year, given)
+    rate = for_international(cycle, "admission_rate")
+    comparisons = _comparisons(cycle, given)
     # Published rates usually cover all applicants; a rate the school publishes for
     # international students needs no such warning.
     international_rate = rate is not None and rate.applicant_type == "international"
-    caveats = () if international_rate else (Caveat.RATES_COVER_ALL_APPLICANTS,)
+    caveats = [] if international_rate else [Caveat.RATES_COVER_ALL_APPLICANTS]
+    if any(c.sums_sat_sections for c in comparisons):
+        caveats.append(Caveat.SAT_RANGE_IS_APPROXIMATE)
 
     def result(label: Label, *reasons: Reason) -> Classification:
-        return Classification(label, reasons, rate, comparisons, caveats)
+        return Classification(label, reasons, rate, comparisons, tuple(caveats))
 
     missing = []
     if rate is None:
