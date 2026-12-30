@@ -1,8 +1,8 @@
 """Values about a school, as the API reads them from `catalog.school_fact` (ADR 0003).
 
 Shared by the cost model and the matching rules, so both read a value the same way: for an
-international student, from the requested academic year, and never from a row stored as
-unknown.
+international student, from the latest cohorts available for an admission cycle, and never
+from a row stored as unknown.
 """
 
 from collections.abc import Iterable
@@ -28,8 +28,28 @@ class Fact:
     fetched_at: datetime
 
 
-def of_year(facts: Iterable[Fact], academic_year: str) -> list[Fact]:
-    return [f for f in facts if f.academic_year == academic_year]
+def _year_start(academic_year: str) -> int:
+    return int(academic_year.split("-", 1)[0])
+
+
+def of_cycle(facts: Iterable[Fact], admission_cycle: str) -> list[Fact]:
+    """The latest cohort of each field and applicant type available for an admission cycle.
+
+    Sources such as Scorecard publish admission, cost and completion values for different
+    cohorts. Select each field independently instead of requiring one shared year, keep the
+    real cohort on every fact, and never reach into a future cycle. An unknown value in the
+    latest cohort stays in the result so it cannot resurrect an older known value.
+    """
+    cycle_start = _year_start(admission_cycle)
+    candidates = [f for f in facts if _year_start(f.academic_year) <= cycle_start]
+    newest: dict[tuple[str, str], int] = {}
+    for fact in candidates:
+        key = (fact.field, fact.applicant_type)
+        year_start = _year_start(fact.academic_year)
+        newest[key] = max(newest.get(key, year_start), year_start)
+    return [
+        f for f in candidates if _year_start(f.academic_year) == newest[(f.field, f.applicant_type)]
+    ]
 
 
 def latest(facts: Iterable[Fact], field: str, applicant_types: tuple[str, ...]) -> Fact | None:

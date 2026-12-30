@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
-from nextstep_api.facts import Fact, for_international, latest, of_year
+from nextstep_api.facts import Fact, for_international, latest, of_cycle
 
 # The parts of the yearly cost, in the order of the formula.
 PARTS = ("tuition", "required_fees", "housing", "other_living_costs")
@@ -55,7 +55,7 @@ class Budget(StrEnum):
 
 @dataclass(frozen=True)
 class YearlyCost:
-    """The yearly cost of one school for one academic year, with where each part comes from."""
+    """The yearly cost for an admission cycle, with where each part comes from."""
 
     academic_year: str
     # The parts that were added, in the order of the formula. When the school publishes
@@ -88,12 +88,12 @@ class YearlyCost:
 
 
 def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
-    """The real yearly cost for an international student, from one school's facts."""
+    """The cost for an admission cycle, from each cost part's latest available cohort."""
     # Every value here is an amount of money: one without a currency can't be added or
     # compared, so it counts as unknown. The catalog refuses such a row (ADR 0003); this keeps
     # a bad row mapping from giving a total that `cheaper` would rank. The check stays here,
     # not in `facts.latest`: SAT and ACT percentiles have no currency.
-    year = [f for f in of_year(facts, academic_year) if f.currency is not None]
+    year = [f for f in of_cycle(facts, academic_year) if f.currency is not None]
 
     parts = (
         *_tuition_and_fees(year),

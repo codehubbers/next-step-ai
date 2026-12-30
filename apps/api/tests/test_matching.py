@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from nextstep_api.cost import yearly_cost
 from nextstep_api.facts import Fact
 from nextstep_api.matching import Caveat, Label, Reason, Scores, classify
 
@@ -16,13 +17,14 @@ def fact(
     status=None,
     academic_year=YEAR,
     source_url="https://collegescorecard.ed.gov/school/?123",
+    currency=None,
 ) -> Fact:
     known = value is not None if status is None else status == "known"
     return Fact(
         field=field,
         status="known" if known else "unknown",
         value=Decimal(str(value)) if value is not None else None,
-        currency=None,
+        currency=currency if known else None,
         applicant_type=applicant_type,
         academic_year=academic_year,
         source_url=source_url,
@@ -194,11 +196,63 @@ def test_the_label_keeps_the_facts_it_read():
     assert c.comparisons[0].p25.value == Decimal(1200)
 
 
-def test_only_the_requested_academic_year_counts():
-    facts = [fact("admission_rate", 0.35, academic_year="2025-26")]
-    assert label(None, facts).label is Label.NOT_ENOUGH_DATA
+def test_only_the_latest_cohort_at_or_before_the_requested_cycle_counts():
+    facts = [
+        fact("admission_rate", 0.9, academic_year="2025-26"),
+        fact("admission_rate", 0.35, academic_year=YEAR),
+        fact("admission_rate", 0.01, academic_year="2027-28"),
+    ]
+    c = label(None, facts)
+    assert c.admission_rate.value == Decimal("0.35")
 
 
 def test_an_international_rate_wins_over_one_for_all_applicants():
     facts = [*school(rate=0.3), fact("admission_rate", 0.08, applicant_type="international")]
     assert label(SAT_1300, facts).label is Label.REACH
+
+
+def test_scorecard_sat_sections_and_mixed_years_support_one_admission_cycle():
+    facts = [
+        fact("admission_rate", 0.6, academic_year="2024"),
+        fact("sat_reading_25th_percentile", 600, academic_year="2024"),
+        fact("sat_reading_75th_percentile", 700, academic_year="2024"),
+        fact("sat_math_25th_percentile", 600, academic_year="2024"),
+        fact("sat_math_75th_percentile", 700, academic_year="2024"),
+        fact(
+            "tuition_and_fees",
+            50000,
+            applicant_type="international",
+            academic_year="2025-26",
+            currency="USD",
+        ),
+        fact("housing", 15000, academic_year="2025-26", currency="USD"),
+        fact("other_living_costs", 5000, academic_year="2025-26", currency="USD"),
+    ]
+
+    c = label(Scores(sat_total=1400), facts)
+    assert c.label is Label.SAFETY
+    assert c.comparisons[0].p25.value == Decimal(1200)
+    assert c.comparisons[0].p75.value == Decimal(1400)
+    assert c.comparisons[0].sums_sat_sections
+    assert Caveat.SAT_RANGE_IS_APPROXIMATE in c.caveats
+
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total == Decimal(70000)
+    assert cost.parts[0].fact.academic_year == "2025-26"
+    assert c.admission_rate.academic_year == "2024"
+
+
+def test_sat_sections_from_different_sources_are_not_summed():
+    facts = [
+        fact("admission_rate", 0.6, academic_year="2024"),
+        fact("sat_reading_25th_percentile", 600, academic_year="2024"),
+        fact(
+            "sat_math_25th_percentile",
+            600,
+            academic_year="2024",
+            source_url="https://another.example/sat",
+        ),
+    ]
+    c = label(SAT_1300, facts)
+    assert c.label is Label.NOT_ENOUGH_DATA
+    assert c.reasons == (Reason.NO_SCORE_RANGE,)

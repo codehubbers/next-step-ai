@@ -146,9 +146,16 @@ def test_the_most_recently_fetched_source_wins():
     assert cost.total == Decimal(47500)
 
 
-def test_only_the_requested_academic_year_counts():
-    facts = [*full(housing=...), fact("housing", 12000, academic_year="2025-26")]
-    assert yearly_cost(facts, YEAR).missing == ("housing",)
+def test_only_the_latest_cohort_at_or_before_the_requested_cycle_counts():
+    facts = [
+        *full(housing=...),
+        fact("housing", 11000, academic_year="2025-26"),
+        fact("housing", 12000, academic_year=YEAR),
+        fact("housing", 99999, academic_year="2027-28"),
+    ]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total == Decimal(47000)
+    assert cost.parts[2].fact.academic_year == YEAR
 
 
 def test_amounts_in_several_currencies_are_not_added():
