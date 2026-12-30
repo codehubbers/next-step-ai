@@ -102,7 +102,7 @@ def test_case_2_a_good_label_does_not_make_school_c_affordable():
 
 # Still to come: the same cases on the shortlist and in the explanation.
 
-NO_SHORTLIST = "needs a shortlist builder: profile and schools in, labelled and costed list out"
+NO_SHORTLIST = "needs the shortlist builder (#43)"
 NO_EXPLANATION = "needs the shortlist explanation (#15)"
 
 
