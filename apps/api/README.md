@@ -22,8 +22,14 @@ if you don't have it. From `apps/api`:
 
 ```sh
 uv sync --extra dev
-uv run uvicorn nextstep_api.main:app --reload
+uv run uvicorn nextstep_api.main:app --reload --no-proxy-headers
 ```
+
+`--no-proxy-headers` is required, not optional: uvicorn enables `proxy_headers=True`
+by default and trusts `127.0.0.1`/`::1`, which rewrites `request.client.host` from
+`X-Forwarded-For` before the gateway sees it. With a local proxy or a server-side
+Next.js call from the same machine, omitting the flag lets callers pick a fresh IP
+per request (and defeats per-IP limits) or collapse everyone onto `127.0.0.1`.
 
 `uv.lock` pins every dependency. After changing them in `pyproject.toml`, run
 `uv lock` and commit the updated lock file; CI fails if it's out of date.
@@ -61,10 +67,13 @@ async def example(caller: CallerDep, gateway: GatewayDep) -> dict[str, str]:
 Callers pass `X-Session-Id` (a random id the web app keeps in `sessionStorage`,
 for example `crypto.randomUUID()` — never a personal detail). If the browser calls
 the API directly (option A in #29), CORS must list `X-Session-Id` under
-`allow_headers`. The gateway limits per session and per IP, so it uses
-`request.client.host` and ignores `X-Forwarded-For` (which callers can forge).
-If #29 picks a reverse proxy (option B) instead, add an explicit trusted-proxy
-setting before relying on per-IP limits.
+`allow_headers`. The gateway limits per session and per IP and reads only
+`request.client.host`; `get_caller` never reads `X-Forwarded-For` itself. Keeping
+`request.client.host` trustworthy depends on uvicorn not rewriting it: run with
+`--no-proxy-headers` (above), and keep any start command (#29 deploy config,
+Dockerfile) on `--no-proxy-headers` too. If #29 puts a reverse proxy in front,
+start uvicorn with `--forwarded-allow-ips` set to that proxy's exact address(es)
+instead — uvicorn then picks the right-most untrusted address in `X-Forwarded-For`.
 
 All settings come from the environment (`GatewayConfig.from_env()`), and the
 default model is a gateway setting, not a code change:
@@ -82,11 +91,21 @@ default model is a gateway setting, not a code change:
 | `NEXTSTEP_LLM_SESSION_TOKENS` | `120000` | Input + output tokens per session per window |
 | `NEXTSTEP_LLM_IP_TOKENS` | `360000` | Input + output tokens per IP per window |
 | `NEXTSTEP_LLM_DAILY_BUDGET_USD` | `5.0` | Daily ceiling on default-model spend across all callers (UTC days) |
+| `NEXTSTEP_LLM_INPUT_COST_PER_1K_USD` | unset | Explicit input USD price per 1K tokens (required together with output override for unpriced models) |
+| `NEXTSTEP_LLM_OUTPUT_COST_PER_1K_USD` | unset | Explicit output USD price per 1K tokens (required together with input override) |
 
 Notes:
 
 - The gateway is built at API startup (`lifespan` in `main.py`), so an invalid
   `NEXTSTEP_LLM_*` setting fails when the server boots, not on the first request.
+  That includes `NEXTSTEP_LLM_MODEL` having no price in LiteLLM's price map unless
+  both `*_COST_PER_1K_USD` overrides are set: otherwise the spend cap can't price
+  tokens and a cheap per-token fallback would understate real spend. The overrides
+  must both be positive and finite.
+- `NEXTSTEP_LLM_DAILY_BUDGET_USD` is **global**, not per session or per IP. Someone
+  with many IPs or IPv6 /64 prefixes can burn through the day's budget for
+  everyone; per-session/per-IP limits only slow that down. That's an accepted phase 1
+  backstop.
 - Per-IP limits key IPv6 by `/64` (and fold IPv4-mapped IPv6 into IPv4) so rotating
   addresses inside one line's prefix doesn't reset limits. If a response omits token
   usage or reports 0 tokens, its reserved tokens and cost stay charged.

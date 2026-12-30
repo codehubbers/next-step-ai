@@ -23,11 +23,14 @@ Rules this module keeps:
 - Keys never appear in logs, config reprs or HTTP error bodies. Provider errors can echo a key or
   part of a prompt, so their messages are never passed through: logs get the exception class name
   only, and callers get a fixed, generic message. Prompts and profiles are never logged either.
-- The IP comes from `request.client.host`, the direct peer, and `X-Forwarded-For` is deliberately
-  ignored (a caller could forge it to dodge per-IP limits). IPv6 callers are keyed by /64 network,
-  since one home or school line gets a whole /64 and rotating addresses inside it is trivial; IPv4
-  callers are keyed by address (IPv4-mapped IPv6 collapses to IPv4). If #29 puts a reverse proxy
-  in front, add an explicit trusted-proxy setting rather than trusting that header by default.
+- `get_caller` reads `request.client.host` and never `X-Forwarded-For` itself, but uvicorn's default
+  `proxy_headers=True` trusts 127.0.0.1/::1 (`FORWARDED_ALLOW_IPS`) and rewrites `client` from that
+  header BEFORE FastAPI runs. Start the API with `--no-proxy-headers` (as apps/api/README.md does)
+  or `request.client.host` is spoofable by any local proxy. When #29 puts a reverse proxy in front,
+  use uvicorn's `--forwarded-allow-ips` set to that proxy's address rather than trusting everyone.
+  IPv6 callers are keyed by /64 network, since one home or school line gets a whole /64 and
+  rotating addresses inside it is trivial; IPv4 callers are keyed by address (IPv4-mapped IPv6
+  collapses to IPv4). The daily USD budget is shared by everyone: many IPs or /64s can exhaust it.
 
 In-memory counters are per API process, which is enough for the single-process phase 1 service;
 running several API instances later needs a shared store (for example Redis) behind this class.
@@ -79,6 +82,9 @@ class GatewayConfig:
     session_tokens_per_window: int = 120_000
     ip_tokens_per_window: int = 360_000
     daily_budget_usd: float = 5.0
+    # Explicit per-1K-token USD pricing for models LiteLLM cannot price (or to override its price).
+    input_cost_per_1k_usd: float | None = None
+    output_cost_per_1k_usd: float | None = None
 
     def __post_init__(self) -> None:
         if not self.model.strip():
@@ -100,6 +106,24 @@ class GatewayConfig:
             raise _ConfigError("window_seconds must be positive and finite")
         if self.daily_budget_usd < 0 or not math.isfinite(self.daily_budget_usd):
             raise _ConfigError("daily_budget_usd must be >= 0 and finite")
+        self._validate_pricing()
+
+    def _validate_pricing(self) -> None:
+        prices = (self.input_cost_per_1k_usd, self.output_cost_per_1k_usd)
+        if (prices[0] is None) != (prices[1] is None):
+            raise _ConfigError(
+                "input_cost_per_1k_usd and output_cost_per_1k_usd must be set together"
+            )
+        for name, value in zip(
+            ("input_cost_per_1k_usd", "output_cost_per_1k_usd"), prices, strict=True
+        ):
+            if value is not None and (value <= 0 or not math.isfinite(value)):
+                raise _ConfigError(f"{name} must be positive and finite")
+        if prices[0] is None and not _model_has_price(self.model):
+            raise _ConfigError(
+                f"model {self.model!r} has no LiteLLM price map entry; set "
+                "NEXTSTEP_LLM_INPUT_COST_PER_1K_USD and NEXTSTEP_LLM_OUTPUT_COST_PER_1K_USD"
+            )
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> GatewayConfig:
@@ -136,6 +160,8 @@ class GatewayConfig:
             daily_budget_usd=_float_env(
                 env, "NEXTSTEP_LLM_DAILY_BUDGET_USD", defaults.daily_budget_usd
             ),
+            input_cost_per_1k_usd=_optional_float_env(env, "NEXTSTEP_LLM_INPUT_COST_PER_1K_USD"),
+            output_cost_per_1k_usd=_optional_float_env(env, "NEXTSTEP_LLM_OUTPUT_COST_PER_1K_USD"),
         )
 
 
@@ -157,6 +183,32 @@ def _float_env(env: dict[str, str], name: str, default: float) -> float:
         return float(raw)
     except ValueError as exc:
         raise _ConfigError(f"{name} must be a number") from exc
+
+
+def _optional_float_env(env: dict[str, str], name: str) -> float | None:
+    raw = env.get(name)
+    if raw is None or raw == "":
+        return None
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise _ConfigError(f"{name} must be a number") from exc
+
+
+def _model_has_price(model: str) -> bool:
+    """True only if LiteLLM's local price map lists non-negative token prices for `model`."""
+    try:
+        info = litellm.get_model_info(model)
+        input_price = float(info["input_cost_per_token"])
+        output_price = float(info["output_cost_per_token"])
+    except Exception:
+        return False
+    return (
+        math.isfinite(input_price)
+        and math.isfinite(output_price)
+        and input_price >= 0
+        and output_price >= 0
+    )
 
 
 @dataclass(frozen=True)
@@ -272,9 +324,9 @@ class Gateway:
         if prompt_estimate > self.config.max_input_tokens:
             raise GatewayInputTooLarge(self.config.max_input_tokens)
         reserved_tokens = prompt_estimate + budget
-        # If LiteLLM has no price for the model, the USD budget can't measure it, so fall back
-        # to a conservative per-token floor rather than letting unmetered spend bypass the cap.
-        reserved_cost = self._cost_or_floor(prompt_estimate, budget, reserved_tokens)
+        # Config validation guarantees a price-map entry or an explicit per-1K override, so
+        # reservations always reflect the model's real per-token price.
+        reserved_cost = self._cost(prompt_estimate, budget)
 
         async with self._lock:
             now = self._clock()
@@ -428,25 +480,29 @@ class Gateway:
         chars = sum(len(str(m.get("content", ""))) for m in messages)
         return chars // 4 + 4 * len(messages)
 
-    def _cost_or_floor(
-        self, prompt_tokens: int, completion_tokens: int, total_tokens: int
-    ) -> float:
-        priced = self._estimate_cost(prompt_tokens, completion_tokens)
-        if priced is not None and priced > 0:
-            return priced
-        # Unknown or zero-listed pricing ($1e-6/token floor): still bounded, never treated as free.
-        return max(priced or 0.0, total_tokens * 1e-6)
-
-    def _estimate_cost(self, prompt_tokens: int, completion_tokens: int) -> float | None:
+    def _cost(self, prompt_tokens: int, completion_tokens: int) -> float:
+        if self.config.input_cost_per_1k_usd is not None:
+            assert self.config.output_cost_per_1k_usd is not None
+            return (
+                prompt_tokens * self.config.input_cost_per_1k_usd
+                + completion_tokens * self.config.output_cost_per_1k_usd
+            ) / 1000.0
         try:
             prompt_cost, completion_cost = litellm.cost_per_token(
                 model=self.config.model,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
             )
+            cost = float(prompt_cost) + float(completion_cost)
+            if cost > 0 or (prompt_tokens == 0 and completion_tokens == 0):
+                return max(0.0, cost)
         except Exception:
-            return None
-        return float(prompt_cost) + float(completion_cost)
+            pass
+        # Fallback to per-token prices from the local price map (also handles $0 local models).
+        info = litellm.get_model_info(self.config.model)
+        return prompt_tokens * float(info["input_cost_per_token"]) + completion_tokens * float(
+            info["output_cost_per_token"]
+        )
 
     def _usage_of(self, response: Any) -> tuple[int, int, float]:
         usage = getattr(response, "usage", None)
@@ -454,16 +510,14 @@ class Gateway:
         completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
         if prompt_tokens + completion_tokens <= 0:
             return 0, 0, 0.0
-        try:
-            cost = float(litellm.completion_cost(completion_response=response))
-            if cost > 0:
-                return prompt_tokens, completion_tokens, cost
-        except Exception:
-            pass
-        priced = self._cost_or_floor(
-            prompt_tokens, completion_tokens, prompt_tokens + completion_tokens
-        )
-        return prompt_tokens, completion_tokens, priced
+        if self.config.input_cost_per_1k_usd is None:
+            try:
+                cost = float(litellm.completion_cost(completion_response=response))
+                if cost > 0:
+                    return prompt_tokens, completion_tokens, cost
+            except Exception:
+                pass
+        return prompt_tokens, completion_tokens, self._cost(prompt_tokens, completion_tokens)
 
     @staticmethod
     def _text_of(response: Any) -> str:
@@ -499,6 +553,8 @@ def get_gateway(request: Request) -> Gateway:
 
 
 def get_caller(request: Request, session_id: SessionHeader) -> Caller:
+    # Safe only when uvicorn runs with --no-proxy-headers (or --forwarded-allow-ips limited to a
+    # known proxy): otherwise uvicorn rewrites request.client.host from X-Forwarded-For first.
     ip = request.client.host if request.client is not None else "unknown"
     return Caller(session_id=session_id, ip=ip)
 

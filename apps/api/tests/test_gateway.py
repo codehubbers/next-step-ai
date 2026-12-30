@@ -234,28 +234,94 @@ def test_daily_usd_budget_is_shared_across_everyone_and_resets_next_utc_day(llm_
     assert len(llm_calls.calls) == 6
 
 
-def test_unpriced_model_still_bounded_by_token_floor_cost(llm_calls, monkeypatch):
-    def no_price(*, model, prompt_tokens, completion_tokens):
-        raise RuntimeError("model not in cost map")
+def test_unpriced_model_refuses_to_start_without_explicit_cost_override(monkeypatch):
+    unpriced = {"NEXTSTEP_LLM_MODEL": "openai/nonexistent-model-xyz-123"}
+    with pytest.raises(ValueError, match="COST_PER_1K_USD"):
+        GatewayConfig.from_env(unpriced)
+    with pytest.raises(ValueError, match="COST_PER_1K_USD"):
+        Gateway(GatewayConfig.from_env(unpriced))
 
-    monkeypatch.setattr(gateway_module.litellm, "cost_per_token", no_price)
-    monkeypatch.setattr(
-        gateway_module.litellm,
-        "completion_cost",
-        lambda *, completion_response: (_ for _ in ()).throw(RuntimeError("no price")),
-    )
-    # Token floor is 1e-6/token: reservation with 80 max tokens is (50 + 80) * 1e-6 = $0.00013,
-    # reconciled to actual 75 tokens ($0.000075). First call fits $0.00018; the second would
-    # reserve $0.000075 + $0.00013 = $0.000205 > $0.00018.
-    gw = Gateway(
+    # Lifespan startup in main.py builds Gateway from env and fails at boot, not on a request.
+    from nextstep_api.main import app
+
+    monkeypatch.setenv("NEXTSTEP_LLM_MODEL", "openai/nonexistent-model-xyz-123")
+    monkeypatch.delenv("NEXTSTEP_LLM_INPUT_COST_PER_1K_USD", raising=False)
+    monkeypatch.delenv("NEXTSTEP_LLM_OUTPUT_COST_PER_1K_USD", raising=False)
+    with pytest.raises(ValueError, match="COST_PER_1K_USD"):
+        with TestClient(app):
+            pass
+
+    # With both overrides set, the same unpriced model boots cleanly.
+    monkeypatch.setenv("NEXTSTEP_LLM_INPUT_COST_PER_1K_USD", "0.015")
+    monkeypatch.setenv("NEXTSTEP_LLM_OUTPUT_COST_PER_1K_USD", "0.03")
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "bad_config",
+    [
+        {"input_cost_per_1k_usd": 0.015},  # only half of the override set
+        {"output_cost_per_1k_usd": 0.015},
+        {"input_cost_per_1k_usd": 0.0, "output_cost_per_1k_usd": 0.015},
+        {"input_cost_per_1k_usd": -1, "output_cost_per_1k_usd": 0.015},
+        {"input_cost_per_1k_usd": 0.015, "output_cost_per_1k_usd": float("nan")},
+        {"input_cost_per_1k_usd": 0.015, "output_cost_per_1k_usd": float("inf")},
+    ],
+)
+def test_cost_override_must_be_complete_positive_and_finite(bad_config):
+    with pytest.raises(ValueError):
         GatewayConfig(
-            model="unpriced-custom-model", max_tokens_per_call=80, daily_budget_usd=0.00018
+            model="openai/nonexistent-model-xyz-123",
+            **bad_config,
         )
+
+
+def test_unpriced_model_with_cost_override_enforces_real_usd_price(llm_calls, monkeypatch):
+    def no_litellm_price(*args, **kwargs):
+        raise RuntimeError("model not in LiteLLM price map")
+
+    # LiteLLM cannot price this model at all: the override is the ONLY price source.
+    monkeypatch.setattr(gateway_module.litellm, "cost_per_token", no_litellm_price)
+    monkeypatch.setattr(gateway_module.litellm, "completion_cost", no_litellm_price)
+    monkeypatch.setattr(gateway_module.litellm, "token_counter", lambda *, model, messages: 1000)
+
+    # $15 / $30 per 1M tokens = $0.015 / $0.03 per 1K tokens (Dailker's $15/M case).
+    config = GatewayConfig(
+        model="custom/$15-per-million-model",
+        input_cost_per_1k_usd=0.015,
+        output_cost_per_1k_usd=0.03,
+        max_tokens_per_call=1000,
+        daily_budget_usd=0.06,
     )
-    run(gw.complete(MESSAGES, CALLER))
+    gw = Gateway(config)
+
+    # One reservation is 1000*0.015 + 1000*0.03 = $0.045 (never 1e-6/token = $0.002).
+    # Actual usage is mocked at 50 prompt + 25 completion -> $0.0015 reconciled.
+    first = run(gw.complete(MESSAGES, CALLER))
+    assert first.cost_usd == pytest.approx(0.0015)
+
+    # Unmetered response keeps the $0.045 reservation; 3rd unmetered call would need
+    # $0.0015 + $0.045 + $0.045 > $0.06, whereas the bogus floor would have allowed it.
+    async def unmetered(**kwargs):
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+            usage=None,
+            model="m",
+        )
+
+    monkeypatch.setattr(gateway_module.litellm, "acompletion", unmetered)
+    run(gw.complete(MESSAGES, Caller(session_id="session-unmetered-2", ip="198.51.100.2")))
     with pytest.raises(GatewayLimitExceeded) as err:
-        run(gw.complete(MESSAGES, Caller(session_id="another-session-123", ip="192.0.2.5")))
+        run(gw.complete(MESSAGES, Caller(session_id="session-unmetered-3", ip="198.51.100.3")))
     assert err.value.reason == "daily_budget_exceeded"
+
+
+def test_cost_override_applies_to_priced_model_too(llm_calls):
+    gw = Gateway(GatewayConfig(input_cost_per_1k_usd=1.0, output_cost_per_1k_usd=2.0))
+    result = run(gw.complete(MESSAGES, CALLER))
+    # 50 * 1.0 / 1000 + 25 * 2.0 / 1000 = $0.10, ignoring the fake price map's $0.001.
+    assert result.cost_usd == pytest.approx(0.1)
 
 
 # Failures, secret hygiene and concurrency.
@@ -335,17 +401,21 @@ def test_concurrent_calls_cannot_overspend_daily_budget(llm_calls, monkeypatch):
 def test_config_from_env_validates_and_keeps_key_out_of_repr():
     config = GatewayConfig.from_env(
         {
-            "NEXTSTEP_LLM_MODEL": "openai/small-model",
+            "NEXTSTEP_LLM_MODEL": "openai/gpt-4o-mini",
             "NEXTSTEP_LLM_API_KEY": "sk-env-secret-xyz",
             "NEXTSTEP_LLM_MAX_TOKENS": "400",
             "NEXTSTEP_LLM_DAILY_BUDGET_USD": "2.5",
             "NEXTSTEP_LLM_SESSION_REQUESTS": "12",
+            "NEXTSTEP_LLM_INPUT_COST_PER_1K_USD": "0.02",
+            "NEXTSTEP_LLM_OUTPUT_COST_PER_1K_USD": "0.06",
         }
     )
-    assert config.model == "openai/small-model"
+    assert config.model == "openai/gpt-4o-mini"
     assert config.max_tokens_per_call == 400
     assert config.daily_budget_usd == 2.5
     assert config.session_requests_per_window == 12
+    assert config.input_cost_per_1k_usd == 0.02
+    assert config.output_cost_per_1k_usd == 0.06
     assert config.api_key == "sk-env-secret-xyz"
     assert "sk-env-secret-xyz" not in repr(config)
 
@@ -355,6 +425,7 @@ def test_config_from_env_validates_and_keeps_key_out_of_repr():
         {"NEXTSTEP_LLM_MAX_TOKENS": "0"},
         {"NEXTSTEP_LLM_DAILY_BUDGET_USD": "-1"},
         {"NEXTSTEP_LLM_TIMEOUT_SECONDS": "nan"},
+        {"NEXTSTEP_LLM_INPUT_COST_PER_1K_USD": "not-a-number"},
     ):
         with pytest.raises(ValueError):
             GatewayConfig.from_env(bad_env)
@@ -363,7 +434,7 @@ def test_config_from_env_validates_and_keeps_key_out_of_repr():
 # FastAPI dependencies and HTTP error mapping (wiring used by #15 and profile extraction).
 
 
-def make_client(gw: Gateway) -> TestClient:
+def make_app(gw: Gateway) -> FastAPI:
     app = FastAPI()
     add_gateway_exception_handlers(app)
     app.state.llm_gateway = gw
@@ -373,7 +444,11 @@ def make_client(gw: Gateway) -> TestClient:
         result = await gateway_dep.complete(MESSAGES, caller)
         return {"text": result.text, "caller_ip": caller.ip}
 
-    return TestClient(app, client=("203.0.113.99", 1234))
+    return app
+
+
+def make_client(gw: Gateway) -> TestClient:
+    return TestClient(make_app(gw), client=("203.0.113.99", 1234))
 
 
 def test_http_caller_requires_valid_session_header_and_ignores_x_forwarded_for(llm_calls):
@@ -391,6 +466,111 @@ def test_http_caller_requires_valid_session_header_and_ignores_x_forwarded_for(l
     )
     assert response.status_code == 200
     assert response.json()["caller_ip"] == "203.0.113.99"  # real peer, not spoofable header
+
+
+def _serve_in_thread(asgi_app, *, proxy_headers: bool):
+    """Run a real uvicorn server on 127.0.0.1 (an IP in uvicorn's default trusted set)."""
+    import contextlib
+    import http.client
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    @contextlib.contextmanager
+    def server_cm():
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(128)
+        port = sock.getsockname()[1]
+        config = uvicorn.Config(
+            app=asgi_app,
+            host="127.0.0.1",
+            port=port,
+            proxy_headers=proxy_headers,
+            forwarded_allow_ips="127.0.0.1",
+            log_level="error",
+            access_log=False,
+        )
+        server = uvicorn.Server(config)
+        thread = threading.Thread(
+            target=lambda: asyncio.run(server.serve(sockets=[sock])), daemon=True
+        )
+        thread.start()
+        try:
+            deadline = time.monotonic() + 5
+            while not server.started:
+                if not thread.is_alive() or time.monotonic() > deadline:
+                    raise RuntimeError("uvicorn test server did not start")
+                time.sleep(0.01)
+            yield port
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+            sock.close()
+
+    def post(port: int, session_id: str, xff: str | None) -> tuple[int, dict]:
+        import json
+
+        headers = {"X-Session-Id": session_id}
+        if xff is not None:
+            headers["X-Forwarded-For"] = xff
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("POST", "/test-call", body=b"{}", headers=headers)
+            resp = conn.getresponse()
+            return resp.status, json.loads(resp.read())
+        finally:
+            conn.close()
+
+    return server_cm, post
+
+
+def test_uvicorn_proxy_headers_from_trusted_peer_rewrites_ip_unless_disabled(llm_calls):
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    session_id = "3f6b9c1e-2a4d-4e8f-9b1c-0123456789ab"
+
+    # 1) Through uvicorn's ProxyHeadersMiddleware from a trusted peer (127.0.0.1), XFF wins.
+    # This is uvicorn's default `proxy_headers=True` setup and shows why TestClient on a
+    # non-trusted IP hid the problem: the middleware rewrites client BEFORE get_caller runs.
+    wrapped = ProxyHeadersMiddleware(make_app(Gateway(GatewayConfig())), trusted_hosts="127.0.0.1")
+    proxied_client = TestClient(wrapped, client=("127.0.0.1", 1234))
+    resp = proxied_client.post(
+        "/test-call",
+        headers={"X-Session-Id": session_id, "X-Forwarded-For": "198.51.100.7"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["caller_ip"] == "198.51.100.7"
+
+    # 2) Same trusted local peer, real uvicorn server with proxy_headers=False (the documented
+    # `--no-proxy-headers` start command): XFF from any caller is ignored, and rotating XFF
+    # cannot mint fresh IP budgets — the shared 127.0.0.1 budget is what gets used.
+    gw = Gateway(GatewayConfig(session_requests_per_window=100, ip_requests_per_window=3))
+    server_cm, post = _serve_in_thread(make_app(gw), proxy_headers=False)
+    with server_cm() as port:
+        for i, fake_ip in enumerate(["198.51.100.1", "198.51.100.2", "198.51.100.3"]):
+            status, body = post(port, f"session-trusted-{i:016d}", fake_ip)
+            assert status == 200
+            assert body["caller_ip"] == "127.0.0.1"
+        # 4th new session from rotating XFF still hits the 127.0.0.1 IP limit.
+        status, body = post(port, "session-trusted-999999999999", "198.51.100.4")
+        assert status == 429
+        assert body["detail"]["error"] == "ip_request_limit"
+
+    # 3) Control: the exact same client requests against real uvicorn with proxy_headers=True
+    # (uvicorn's default) DO spoof a new IP on every call — confirming `--no-proxy-headers` and
+    # the `--no-proxy-headers` README command are what close the hole.
+    default_gw = Gateway(GatewayConfig(session_requests_per_window=100, ip_requests_per_window=3))
+    server_cm, post = _serve_in_thread(make_app(default_gw), proxy_headers=True)
+    with server_cm() as port:
+        for i, fake_ip in enumerate(
+            ["198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4"]
+        ):
+            status, body = post(port, f"session-default-{i:017d}", fake_ip)
+            assert status == 200
+            assert body["caller_ip"] == fake_ip
 
 
 def test_http_errors_are_429_with_retry_after_and_503_without_secrets(llm_calls):
