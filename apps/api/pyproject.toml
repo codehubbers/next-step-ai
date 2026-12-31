@@ -9,6 +9,7 @@ description = "HTTP API for Next Step AI: matching, profile handling and answers
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.168",
+    "litellm>=1.115.1",
     "uvicorn[standard]>=0.30",
 ]
 
