@@ -158,6 +158,33 @@ def test_only_the_latest_cohort_at_or_before_the_requested_cycle_counts():
     assert cost.parts[2].fact.academic_year == YEAR
 
 
+def test_too_old_cost_part_counts_as_unknown_not_an_understated_total():
+    # Review point on PR #33: tuition for 2025-26 plus housing from 2017-18 used to total
+    # $39,000 and report "within budget" for a $40,000 budget. Ancient parts count as missing.
+    facts = [
+        fact("tuition_and_fees", 32000, academic_year="2025-26"),
+        fact("housing", 7000, academic_year="2017-18"),
+        fact("other_living_costs", 3000, academic_year="2025-26"),
+    ]
+    cost = yearly_cost(facts, "2025-26")
+    assert cost.total is None
+    assert cost.missing == ("housing",)
+    assert budget_status(cost, Decimal(40000), "USD") is Budget.UNKNOWN
+    assert cheaper(cost, yearly_cost(full(), "2025-26")) is None
+
+
+def test_cost_part_within_lag_window_is_still_used_with_its_real_cohort_year():
+    facts = [
+        fact("tuition_and_fees", 32000, academic_year="2025-26"),
+        fact("housing", 11000, academic_year="2022-23"),  # 3 cohort years before 2025-26
+        fact("other_living_costs", 3000, academic_year="2025-26"),
+    ]
+    cost = yearly_cost(facts, "2025-26")
+    assert cost.total == Decimal(46000)
+    assert cost.parts[1].fact.academic_year == "2022-23"
+    assert budget_status(cost, Decimal(46000), "USD") is Budget.WITHIN
+
+
 def test_amounts_in_several_currencies_are_not_added():
     facts = [*full(housing=...), fact("housing", 9000, currency="EUR")]
     cost = yearly_cost(facts, YEAR)

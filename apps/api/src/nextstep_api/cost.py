@@ -29,6 +29,10 @@ from nextstep_api.facts import Fact, for_international, latest, of_cycle
 PARTS = ("tuition", "required_fees", "housing", "other_living_costs")
 # Published as one amount by some sources, for the first two parts.
 TUITION_AND_FEES = "tuition_and_fees"
+# Scorecard cost figures lag by a cycle or two. Allow at most 3 cohort years back from the
+# requested cycle: an arbitrarily old part (e.g. 8-year-old housing) could understate today's
+# cost and make the total look "within budget". Too-old parts count as unknown instead.
+MAX_COST_COHORT_LAG_YEARS = 3
 
 
 @dataclass(frozen=True)
@@ -93,7 +97,11 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
     # compared, so it counts as unknown. The catalog refuses such a row (ADR 0003); this keeps
     # a bad row mapping from giving a total that `cheaper` would rank. The check stays here,
     # not in `facts.latest`: SAT and ACT percentiles have no currency.
-    year = [f for f in of_cycle(facts, academic_year) if f.currency is not None]
+    year = [
+        f
+        for f in of_cycle(facts, academic_year, max_cohort_lag_years=MAX_COST_COHORT_LAG_YEARS)
+        if f.currency is not None
+    ]
 
     parts = (
         *_tuition_and_fees(year),

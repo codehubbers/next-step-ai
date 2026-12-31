@@ -32,16 +32,31 @@ def _year_start(academic_year: str) -> int:
     return int(academic_year.split("-", 1)[0])
 
 
-def of_cycle(facts: Iterable[Fact], admission_cycle: str) -> list[Fact]:
+def of_cycle(
+    facts: Iterable[Fact],
+    admission_cycle: str,
+    *,
+    max_cohort_lag_years: int | None = None,
+) -> list[Fact]:
     """The latest cohort of each field and applicant type available for an admission cycle.
 
     Sources such as Scorecard publish admission, cost and completion values for different
     cohorts. Select each field independently instead of requiring one shared year, keep the
     real cohort on every fact, and never reach into a future cycle. An unknown value in the
     latest cohort stays in the result so it cannot resurrect an older known value.
+    `max_cohort_lag_years` optionally ignores cohorts starting more than that many years
+    before the cycle's start year.
     """
     cycle_start = _year_start(admission_cycle)
-    candidates = [f for f in facts if _year_start(f.academic_year) <= cycle_start]
+    min_year_start = (
+        cycle_start - max_cohort_lag_years if max_cohort_lag_years is not None else None
+    )
+    candidates = [
+        f
+        for f in facts
+        if _year_start(f.academic_year) <= cycle_start
+        and (min_year_start is None or _year_start(f.academic_year) >= min_year_start)
+    ]
     newest: dict[tuple[str, str], int] = {}
     for fact in candidates:
         key = (fact.field, fact.applicant_type)
