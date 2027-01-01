@@ -525,3 +525,13 @@ def test_a_run_is_recorded_from_start_to_end(db):
 )
 def test_a_run_that_makes_no_sense_is_refused(db, overrides, constraint):
     refused(db, IngestionRun, run(**overrides), constraint)
+
+
+# Off-campus living costs, for schools without on-campus figures (#47).
+
+
+@pytest.mark.parametrize("field", ["housing_off_campus", "other_living_costs_off_campus"])
+def test_off_campus_living_costs_have_a_field(db, school_id, field):
+    row = fact(school_id, field=field, value_number=20021, academic_year="2025-26")
+    db.execute(insert(SchoolFact).values(**row))
+    refused(db, SchoolFact, row | {"currency": None}, "ck_school_fact_amount_has_currency")
