@@ -62,6 +62,22 @@ per request (and defeats per-IP limits) or collapse everyone onto `127.0.0.1`.
 Then open http://localhost:8000/health (returns `{"status": "ok"}`) or
 http://localhost:8000/docs for the interactive docs.
 
+## Calling it from the web app
+
+The browser calls the API directly (#29), so the API has to name the web app's
+origin or the browser blocks the request. `NEXTSTEP_API_CORS_ORIGINS` is a
+comma-separated list of allowed origins ([`cors.py`](src/nextstep_api/cors.py)):
+
+- unset: `http://localhost:3000`, which is `bun run dev` in `apps/web`, so the
+  two work together locally with no setup;
+- deployed: the web app's real origin, e.g.
+  `NEXTSTEP_API_CORS_ORIGINS=https://nextstep.example`;
+- `*` is refused at startup, and an empty value allows no browser origin.
+
+Only `GET` and `POST` with the `Content-Type` and `X-Session-Id` headers are
+allowed, and no cookies (phase 1 has no accounts). A CORS error in the
+browser console usually means the page's origin isn't in the list.
+
 ## Check it
 
 ```sh

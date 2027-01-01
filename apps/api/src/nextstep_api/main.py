@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from nextstep_api import gateway, profile
+from nextstep_api.cors import add_cors
 
 
 @asynccontextmanager
@@ -28,6 +29,7 @@ app = FastAPI(
 )
 app.include_router(profile.router)
 gateway.add_gateway_exception_handlers(app)
+add_cors(app)
 
 
 def _json_safe(value: Any) -> Any:
