@@ -1,7 +1,7 @@
 """The two cost test cases of docs/architecture.md (Cost: unknown is not zero), issue #14.
 
-Shared data, so every layer runs the same cases: today the cost model and the matching rules,
-later the shortlist and its explanation. The numbers are the ones in the architecture doc.
+Shared data, so every layer runs the same cases: today the cost model, the matching rules
+and the shortlist, later its explanation. The numbers are the ones in the architecture doc.
 
 Case 1: school A has tuition but no living costs; school B costs $21,000. With a $20,000
 budget, B is over budget and A's cost is unknown: A is never "within budget" and never cheaper.

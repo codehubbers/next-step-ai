@@ -37,5 +37,9 @@ ISO_3166_ALPHA_2 = frozenset(
     """.split()
 )
 
+# Countries we have schools for. A target country outside this set is reported as not covered yet,
+# never as "no school matched" (#12, #43). Phase 1 is US only (docs/roadmap.md).
+COVERED = frozenset({"US"})
+
 # Codes students commonly type that aren't the ISO code, and what they mean.
 ALIASES = {"UK": "GB"}

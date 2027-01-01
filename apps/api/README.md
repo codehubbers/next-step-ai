@@ -26,6 +26,14 @@ handling and answers. So far:
   an admission cycle and select each field's latest available cohort, keeping
   the real cohort year on the source facts. A student without a score is
   matched on the rate alone and never gets Safety.
+- The shortlist ([`shortlist.py`](src/nextstep_api/shortlist.py), issue #43):
+  a checked profile, the candidate schools' facts and an admission cycle in;
+  each school's label, cost and budget status out, with the facts behind them.
+  Ordered by label, then name, never by cost. Over-budget schools stay, with
+  the amount they are over before aid; so do unknown-cost schools, with what's
+  missing. Schools without enough data are listed apart, and target countries
+  outside `countries.COVERED` are named as not covered yet. No HTTP route yet:
+  the API doesn't read the catalog.
 
 The API never imports `apps/worker`: it talks to it through the database and
 a queue. It does not use the database yet. When it does, the shared catalog
