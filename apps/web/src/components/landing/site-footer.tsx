@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { GraduationCap } from "lucide-react";
 
 export function SiteFooter() {
@@ -13,7 +13,7 @@ export function SiteFooter() {
           next step.ai
         </Link>
         <p>Clearer information. More confident decisions.</p>
-        <p>© 2026 Next Step AI</p>
+        <p>© {process.env.NEXT_PUBLIC_BUILD_YEAR ?? "2027"} Next Step AI</p>
       </div>
     </footer>
   );

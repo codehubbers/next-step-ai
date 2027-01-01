@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -90,7 +90,7 @@ const questions: Question[] = [
     key: "graduationYear",
     title: "When do you expect to graduate?",
     description: "An approximate year is fine.",
-    placeholder: "e.g. 2027",
+    placeholder: "Select your graduation year"
   },
   {
     key: "intendedMajor",
@@ -103,14 +103,34 @@ const questions: Question[] = [
     title: "How would you describe your academic results?",
     description:
       "Enter your average and grading scale. If you are unsure, you can write that too.",
-    placeholder: "e.g. 15/20 or 3.6/4.0",
+    placeholder: "Select your academic range",
+    options: [
+      "90–100% — Excellent",
+      "80–89% — Very good",
+      "70–79% — Good",
+      "60–69% — Average",
+      "50–59% — Below average",
+      "Below 50% — Needs improvement",
+      "Not sure / Prefer not to say",
+    ],
   },
   {
     key: "annualBudget",
     title: "What is your approximate annual budget?",
     description:
       "Include tuition and living expenses if possible. Enter an amount in USD.",
-    placeholder: "e.g. 20000",
+    placeholder: "Select your annual budget",
+    options: [
+      "Under $3,000",
+      "$3,000–$5,000",
+      "$5,000–$10,000",
+      "$10,000–$15,000",
+      "$15,000–$20,000",
+      "$20,000–$30,000",
+      "$30,000–$50,000",
+      "Above $50,000",
+      "Not decided yet",
+    ],
   },
   {
     key: "campusPreference",
@@ -131,6 +151,8 @@ export function ConversationPage() {
   const { profile, updateProfile } = useStudentProfile();
   const [currentStep, setCurrentStep] = useState(0);
   const [answer, setAnswer] = useState(profile[questions[0].key]);
+  const [countryOpen, setCountryOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState("");
 
   const question = questions[currentStep];
   const progress = ((currentStep + 1) / questions.length) * 100;
@@ -216,37 +238,228 @@ export function ConversationPage() {
 
           <div className="mt-8">
             {question.options ? (
-              <div className="grid gap-3">
-                {question.options.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setAnswer(option)}
-                    className={`flex min-h-14 items-center justify-between rounded-xl border px-4 py-3 text-left text-sm transition-colors ${
-                      answer === option
-                        ? "border-primary bg-muted font-medium"
-                        : "border-border hover:bg-muted/60"
-                    }`}
+              <div className="relative">
+                <input
+                  autoFocus
+                  type="search"
+                  role="combobox"
+                  aria-label={`Search ${question.title}`}
+                  aria-expanded={countryOpen}
+                  aria-controls="question-options"
+                  autoComplete="off"
+                  value={countryOpen ? countrySearch : answer}
+                  onFocus={() => {
+                    setCountryOpen(true);
+                    setCountrySearch("");
+                  }}
+                  onChange={(event) => {
+                    setCountrySearch(event.target.value);
+                    setCountryOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setCountryOpen(false);
+                      setCountrySearch("");
+                    }
+                  }}
+                  placeholder={`Search ${question.title.toLowerCase()}...`}
+                  className="h-14 w-full rounded-xl border border-border bg-background px-4 text-base outline-none transition-shadow placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                />
+
+                {countryOpen && (
+                  <div
+                    id="question-options"
+                    className="absolute left-0 top-full z-30 mt-2 w-full overflow-hidden rounded-xl border border-border bg-card shadow-xl"
                   >
-                    {option}
-                    {answer === option && <Check className="size-4" />}
-                  </button>
-                ))}
+                    <div
+                      role="listbox"
+                      aria-label={question.title}
+                      className="max-h-64 overflow-y-auto overscroll-contain p-1"
+                    >
+                      {question.options
+                        .filter((option) =>
+                          option.toLowerCase().includes(countrySearch.trim().toLowerCase())
+                        )
+                        .map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            role="option"
+                            aria-selected={answer === option}
+                            onClick={() => {
+                              setAnswer(option);
+                              setCountryOpen(false);
+                              setCountrySearch("");
+                            }}
+                            className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted ${
+                              answer === option ? "bg-muted font-medium" : ""
+                            }`}
+                          >
+                            {option}
+                            {answer === option && <Check className="size-4" />}
+                          </button>
+                        ))}
+
+                      {question.options.filter((option) =>
+                        option.toLowerCase().includes(countrySearch.trim().toLowerCase())
+                      ).length === 0 && (
+                        <p className="px-3 py-4 text-center text-sm text-muted-foreground">
+                          No options found.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : question.key === "countryOfResidence" ? (
-              <select
-                autoFocus
-                value={answer}
-                onChange={(event) => setAnswer(event.target.value)}
-                className="h-14 w-full rounded-xl border border-border bg-background px-4 text-base outline-none transition-shadow focus:border-primary focus:ring-2 focus:ring-primary/15"
-              >
-                <option value="" disabled>Select your country</option>
-                {countries.map((country) => (
-                  <option key={country.code} value={country.name}>
-                    {country.name}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <input
+                  autoFocus
+                  type="search"
+                  role="combobox"
+                  aria-label="Search your country"
+                  aria-expanded={countryOpen}
+                  aria-controls="country-options"
+                  autoComplete="off"
+                  value={countryOpen ? countrySearch : answer}
+                  onFocus={() => {
+                    setCountryOpen(true);
+                    setCountrySearch("");
+                  }}
+                  onChange={(event) => {
+                    setCountrySearch(event.target.value);
+                    setCountryOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setCountryOpen(false);
+                      setCountrySearch("");
+                    }
+                  }}
+                  placeholder="Search your country..."
+                  className="h-14 w-full rounded-xl border border-border bg-background px-4 text-base outline-none transition-shadow placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                />
+
+                {countryOpen && (
+                  <div
+                    id="country-options"
+                    className="absolute left-0 top-full z-30 mt-2 w-full overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+                  >
+                    <div
+                      role="listbox"
+                      aria-label="Countries"
+                      className="max-h-64 overflow-y-auto overscroll-contain p-1"
+                    >
+                      {countries
+                        .filter((country) =>
+                          country.name.toLowerCase().includes(countrySearch.trim().toLowerCase())
+                        )
+                        .map((country) => (
+                          <button
+                            key={country.code}
+                            type="button"
+                            role="option"
+                            aria-selected={answer === country.name}
+                            onClick={() => {
+                              setAnswer(country.name);
+                              setCountryOpen(false);
+                              setCountrySearch("");
+                            }}
+                            className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted ${
+                              answer === country.name ? "bg-muted font-medium" : ""
+                            }`}
+                          >
+                            {country.name}
+                            {answer === country.name && <Check className="size-4" />}
+                          </button>
+                        ))}
+
+                      {countries.filter((country) =>
+                        country.name.toLowerCase().includes(countrySearch.trim().toLowerCase())
+                      ).length === 0 && (
+                        <p className="px-3 py-4 text-center text-sm text-muted-foreground">
+                          No countries found.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div> ) : question.key === "graduationYear" ? (
+              <div className="relative">
+                <input
+                  autoFocus
+                  type="search"
+                  role="combobox"
+                  aria-label="Search your graduation year"
+                  aria-expanded={countryOpen}
+                  aria-controls="graduation-year-options"
+                  autoComplete="off"
+                  value={countryOpen ? countrySearch : answer}
+                  onFocus={() => {
+                    setCountryOpen(true);
+                    setCountrySearch("");
+                  }}
+                  onChange={(event) => {
+                    setCountrySearch(event.target.value);
+                    setCountryOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setCountryOpen(false);
+                      setCountrySearch("");
+                    }
+                  }}
+                  placeholder="Search your graduation year..."
+                  className="h-14 w-full rounded-xl border border-border bg-background px-4 text-base outline-none transition-shadow placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/15"
+                />
+
+                {countryOpen && (
+                  <div
+                    id="graduation-year-options"
+                    className="absolute left-0 top-full z-30 mt-2 w-full overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+                  >
+                    <div
+                      role="listbox"
+                      aria-label="Graduation years"
+                      className="max-h-64 overflow-y-auto overscroll-contain p-1"
+                    >
+                      {Array.from(
+                        { length: 20 },
+                        (_, index) => String(new Date().getFullYear() + index)
+                      )
+                        .filter((year) => year.includes(countrySearch.trim()))
+                        .map((year) => (
+                          <button
+                            key={year}
+                            type="button"
+                            role="option"
+                            aria-selected={answer === year}
+                            onClick={() => {
+                              setAnswer(year);
+                              setCountryOpen(false);
+                              setCountrySearch("");
+                            }}
+                            className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted ${
+                              answer === year ? "bg-muted font-medium" : ""
+                            }`}
+                          >
+                            {year}
+                            {answer === year && <Check className="size-4" />}
+                          </button>
+                        ))}
+
+                      {Array.from(
+                        { length: 20 },
+                        (_, index) => String(new Date().getFullYear() + index)
+                      ).filter((year) => year.includes(countrySearch.trim())).length === 0 && (
+                        <p className="px-3 py-4 text-center text-sm text-muted-foreground">
+                          No years found.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
               <input
                 autoFocus
