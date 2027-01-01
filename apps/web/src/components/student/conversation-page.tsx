@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -12,6 +12,45 @@ import {
 import { useStudentProfile } from "@/context/student-profile-context";
 import { StudentHeader } from "./student-header";
 import type { StudentProfile } from "@/types/student";
+
+const countryCodes = `
+AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ
+BA BB BD BE BF BG BH BI BJ BL BM BN BO BR BS BT BV BW BY BZ
+CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ
+DE DJ DK DM DO DZ
+EC EE EG EH ER ES ET
+FI FJ FK FM FO FR
+GA GB GD GE GF GG GI GL GM GN GP GQ GR GT GU GW GY
+HK HN HR HT HU
+ID IE IL IN IQ IR IS IT
+JE JM JO JP
+KE KG KH KI KM KN KP KR KW KY KZ
+LA LB LC LI LK LS LT LU LV LY
+MA MC MD ME MF MG MH MK ML MM MN MO MQ MR MT MU MV MW MX MY MZ
+NA NC NE NF NG NI NL NO NP NR NZ
+OM
+PA PE PF PG PH PK PL PM PN PR PS PT PW PY
+QA
+RE RO RS RU RW
+SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ
+TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ
+UA UG UM US UY UZ
+VA VC VE VG VI VN VU
+WF WS
+YE YT
+ZA ZM ZW
+`.trim().split(/\s+/);
+
+const countryNames = new Intl.DisplayNames(["en"], {
+  type: "region",
+});
+
+const countries = countryCodes
+  .map((code) => ({
+    code,
+    name: countryNames.of(code) ?? code,
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 type Question = {
   key: keyof StudentProfile;
@@ -194,6 +233,20 @@ export function ConversationPage() {
                   </button>
                 ))}
               </div>
+            ) : question.key === "countryOfResidence" ? (
+              <select
+                autoFocus
+                value={answer}
+                onChange={(event) => setAnswer(event.target.value)}
+                className="h-14 w-full rounded-xl border border-border bg-background px-4 text-base outline-none transition-shadow focus:border-primary focus:ring-2 focus:ring-primary/15"
+              >
+                <option value="" disabled>Select your country</option>
+                {countries.map((country) => (
+                  <option key={country.code} value={country.name}>
+                    {country.name}
+                  </option>
+                ))}
+              </select>
             ) : (
               <input
                 autoFocus
