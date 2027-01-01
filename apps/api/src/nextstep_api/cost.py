@@ -20,31 +20,19 @@ does no I/O: the database access comes later, the rules can be tested now.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
 
-ApplicantType = Literal["any", "domestic", "international"]
+from nextstep_api.facts import Fact, for_international, latest, of_cycle
 
 # The parts of the yearly cost, in the order of the formula.
 PARTS = ("tuition", "required_fees", "housing", "other_living_costs")
 # Published as one amount by some sources, for the first two parts.
 TUITION_AND_FEES = "tuition_and_fees"
-
-
-@dataclass(frozen=True)
-class Fact:
-    """One value about a school, as stored in `catalog.school_fact` (ADR 0003)."""
-
-    field: str
-    status: Literal["known", "unknown"]
-    value: Decimal | None
-    currency: str | None
-    applicant_type: ApplicantType
-    academic_year: str
-    source_url: str
-    fetched_at: datetime
+# Scorecard cost figures lag by a cycle or two. Allow at most 3 cohort years back from the
+# requested cycle: an arbitrarily old part (e.g. 8-year-old housing) could understate today's
+# cost and make the total look "within budget". Too-old parts count as unknown instead.
+MAX_COST_COHORT_LAG_YEARS = 3
 
 
 @dataclass(frozen=True)
@@ -71,7 +59,7 @@ class Budget(StrEnum):
 
 @dataclass(frozen=True)
 class YearlyCost:
-    """The yearly cost of one school for one academic year, with where each part comes from."""
+    """The yearly cost for an admission cycle, with where each part comes from."""
 
     academic_year: str
     # The parts that were added, in the order of the formula. When the school publishes
@@ -103,28 +91,22 @@ class YearlyCost:
         return self.total is not None
 
 
-def _pick(facts: list[Fact], field: str) -> Fact | None:
-    """The value of `field` for an international student, or None when it isn't known.
-
-    A value published for international students wins over one for any applicant; a value
-    for domestic students is never used. When several sources publish a known value, the
-    most recently fetched one is used.
-
-    A value stored as unknown for international students also falls back to the one for
-    any applicant: "unknown" says a source didn't publish it, not that it differs, and the
-    value for any applicant covers international students unless they have their own.
-    """
-    return _latest(facts, field, ("international",)) or _latest(facts, field, ("any",))
-
-
 def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
-    """The real yearly cost for an international student, from one school's facts."""
+    """The cost for an admission cycle, from each cost part's latest available cohort."""
     # Every value here is an amount of money: one without a currency can't be added or
     # compared, so it counts as unknown. The catalog refuses such a row (ADR 0003); this keeps
-    # a bad row mapping from giving a total that `cheaper` would rank.
-    year = [f for f in facts if f.academic_year == academic_year and f.currency is not None]
+    # a bad row mapping from giving a total that `cheaper` would rank. The check stays here,
+    # not in `facts.latest`: SAT and ACT percentiles have no currency.
+    year = [
+        f
+        for f in of_cycle(facts, academic_year, max_cohort_lag_years=MAX_COST_COHORT_LAG_YEARS)
+        if f.currency is not None
+    ]
 
-    parts = (*_tuition_and_fees(year), *(Part(name, _pick(year, name)) for name in PARTS[2:]))
+    parts = (
+        *_tuition_and_fees(year),
+        *(Part(name, for_international(year, name)) for name in PARTS[2:]),
+    )
 
     missing = tuple(p.name for p in parts if not p.known)
     currencies = {p.fact.currency for p in parts if p.fact}
@@ -135,8 +117,8 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         total = sum((p.amount for p in parts if p.amount is not None), Decimal(0))
         (currency,) = currencies
 
-    aid = Part("aid", _latest(year, "aid", ("international",)))
-    not_counted = None if aid.known else _latest(year, "aid", ("domestic", "any"))
+    aid = Part("aid", latest(year, "aid", ("international",)))
+    not_counted = None if aid.known else latest(year, "aid", ("domestic", "any"))
     aid_currency_mismatch = (
         total is not None and aid.fact is not None and aid.fact.currency != currency
     )
@@ -164,33 +146,20 @@ def _tuition_and_fees(year: list[Fact]) -> list[Part]:
     What a school publishes for international students comes first, as a pair or as one
     amount, then what it publishes for any applicant.
     """
-    tuition = _pick(year, "tuition")
-    fees = _pick(year, "required_fees")
+    tuition = for_international(year, "tuition")
+    fees = for_international(year, "required_fees")
     international = [f for f in (tuition, fees) if f and f.applicant_type == "international"]
-    bundled = _latest(year, TUITION_AND_FEES, ("international",))
+    bundled = latest(year, TUITION_AND_FEES, ("international",))
     if len(international) == 2 or (tuition and fees and not bundled):
         return [Part("tuition", tuition), Part("required_fees", fees)]
     if not bundled and not international:
         # A combined amount for any applicant can leave out what international students
         # pay: it never replaces a part published for them.
-        bundled = _latest(year, TUITION_AND_FEES, ("any",))
+        bundled = latest(year, TUITION_AND_FEES, ("any",))
     if bundled:
         # One amount for both: it replaces them, it is never added to either.
         return [Part(TUITION_AND_FEES, bundled)]
     return [Part("tuition", tuition), Part("required_fees", fees)]
-
-
-def _latest(facts: list[Fact], field: str, applicant_types: tuple[str, ...]) -> Fact | None:
-    """The most recently fetched known value of `field` for one of `applicant_types`."""
-    known = [
-        f
-        for f in facts
-        if f.field == field
-        and f.applicant_type in applicant_types
-        and f.status == "known"
-        and f.value is not None
-    ]
-    return max(known, key=lambda f: f.fetched_at) if known else None
 
 
 def budget_status(cost: YearlyCost, yearly_budget: Decimal | None, currency: str) -> Budget:
