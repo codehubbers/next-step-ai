@@ -1,8 +1,8 @@
 """The first test suite of docs/architecture.md, issue #14: unknown is not zero.
 
-Run against every layer that exists today: the cost model (#13) and the matching rules (#12),
-starting from the student's profile (#11). The shortlist and the explanation (#15) don't exist
-yet; their checks are the skipped tests at the end, to fill in when they land.
+Run against every layer that exists today: the cost model (#13), the matching rules (#12) and the
+shortlist (#43), starting from the student's profile (#11). The explanation (#15) doesn't exist
+yet; its checks are the skipped tests at the end, to fill in when it lands.
 """
 
 from decimal import Decimal
@@ -11,6 +11,7 @@ import pytest
 
 from nextstep_api.cost import Budget, budget_status, cheaper, yearly_cost
 from nextstep_api.matching import Label, Scores, classify
+from nextstep_api.shortlist import School, build_shortlist
 from tests.cost_cases import SCHOOL_A, SCHOOL_B, SCHOOL_C, STUDENT, YEAR
 
 
@@ -100,15 +101,43 @@ def test_case_2_a_good_label_does_not_make_school_c_affordable():
     assert budget_status(yearly_cost(SCHOOL_C, YEAR), *budget()) is Budget.OVER
 
 
-# Still to come: the same cases on the shortlist and in the explanation.
-
-NO_SHORTLIST = "needs the shortlist builder (#43)"
-NO_EXPLANATION = "needs the shortlist explanation (#15)"
+# The same cases on the shortlist.
 
 
-@pytest.mark.skip(reason=NO_SHORTLIST)
+def shortlisted() -> dict:
+    schools = [
+        School(id=name, name=name, country="US", facts=tuple(facts))
+        for name, facts in (("A", SCHOOL_A), ("B", SCHOOL_B), ("C", SCHOOL_C))
+    ]
+    return {s.name: s for s in build_shortlist(STUDENT, schools, YEAR).schools}
+
+
 def test_case_1_on_the_shortlist():
     """A is listed with "housing cost unknown" and no within-budget badge; B is over budget."""
+    listed = shortlisted()
+
+    assert listed["A"].cost.total is None
+    assert "housing" in listed["A"].cost.missing
+    assert listed["A"].budget is Budget.UNKNOWN
+    assert listed["A"].over_budget_by is None
+    assert listed["B"].cost.total == Decimal(21000)
+    assert listed["B"].budget is Budget.OVER
+    assert listed["B"].over_budget_by == Decimal(1000)
+
+
+def test_case_2_on_the_shortlist():
+    """C is a Safety, still over budget by the full amount: its domestic aid isn't counted."""
+    school_c = shortlisted()["C"]
+
+    assert school_c.classification.label is Label.SAFETY
+    assert school_c.budget is Budget.OVER
+    assert school_c.over_budget_by == Decimal(6000)
+    assert school_c.cost.net is None
+
+
+# Still to come: the same cases in the explanation.
+
+NO_EXPLANATION = "needs the shortlist explanation (#15)"
 
 
 @pytest.mark.skip(reason=NO_EXPLANATION)
