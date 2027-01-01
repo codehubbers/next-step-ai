@@ -10,7 +10,8 @@ current time, so the same input always gives the same checklist (ADR 0001).
 - Every school has an application task, even when we know nothing about its deadlines, so a
   missing date is visible instead of silent (ADR 0003).
 - A school's requirements are needed by its application deadline. When it has several rounds and
-  the student hasn't chosen one, we don't choose for them: those tasks have no date yet.
+  the student hasn't chosen one, we don't choose for them: those tasks have no date yet. Rounds
+  that have passed don't count, so the last one left sets the date.
 - What a school asks of domestic applicants only is left out. What it asks of international
   applicants wins over what it asks of everyone.
 
@@ -192,11 +193,18 @@ def build_checklist(
 def _school_tasks(school: PlannedSchool, academic_year: str, now: datetime) -> list[Task]:
     rounds = [school.round] if school.round else _rounds(school.deadlines, academic_year)
     dues = {r: _due(school.deadlines, r, academic_year, now) for r in rounds}
-    # One task for each round still open to the student, or one without a date.
+    # One task for each round, even a passed one, or one without a date.
     applications: list[tuple[Round | None, Due]] = [*dues.items()] or [(None, _without_date())]
+
+    # A passed round is no longer a choice. A round without a date may still be open.
+    still_open = [
+        (r, due) for r, due in applications if due.days_left is None or due.days_left >= 0
+    ]
 
     if len(applications) == 1:
         ((needed_round, needed_by),) = applications
+    elif len(still_open) == 1:
+        ((needed_round, needed_by),) = still_open
     else:
         needed_round, needed_by = None, _without_date(NoDate.ROUND_NOT_CHOSEN)
 

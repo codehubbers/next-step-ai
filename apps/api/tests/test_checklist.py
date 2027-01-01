@@ -194,6 +194,36 @@ def test_several_rounds_are_all_shown_and_requirements_wait_for_a_choice():
     assert only(chosen, TaskKind.TEST).id == waiting.id
 
 
+def test_requirements_are_due_with_the_only_round_left_after_early_decision_passes():
+    rows = (deadline(round=ED), deadline(date(2028, 1, 1), round=REGULAR), requirement())
+
+    # Early Decision is still a choice on its last day.
+    last_day = build(school(*rows), now=datetime(2027, 11, 1, 15, tzinfo=UTC))
+    assert only(last_day, TaskKind.TEST).due.no_date is NoDate.ROUND_NOT_CHOSEN
+
+    result = build(school(*rows), now=datetime(2027, 11, 2, 15, tzinfo=UTC))
+    assert [(t.kind, t.round) for t in result.passed] == [(TaskKind.APPLICATION, ED)]
+    task = only(result, TaskKind.TEST)
+    assert (task.round, task.due.on) == (REGULAR, date(2028, 1, 1))
+
+
+def test_the_only_round_left_may_have_no_date():
+    rows = (deadline(round=ED), deadline(None, round=REGULAR), requirement())
+    task = only(build(school(*rows), now=datetime(2027, 11, 2, 15, tzinfo=UTC)), TaskKind.TEST)
+    assert (task.round, task.due.no_date) == (REGULAR, NoDate.UNKNOWN)
+
+
+def test_requirements_still_wait_when_several_rounds_are_left():
+    rows = (
+        deadline(round=ED),
+        deadline(date(2028, 1, 1), round=ED2),
+        deadline(date(2028, 1, 5), round=REGULAR),
+        requirement(),
+    )
+    task = only(build(school(*rows), now=datetime(2027, 11, 2, 15, tzinfo=UTC)), TaskKind.TEST)
+    assert (task.round, task.due.no_date) == (None, NoDate.ROUND_NOT_CHOSEN)
+
+
 def test_early_decision_one_and_two_are_different_rounds():
     rows = (deadline(round=ED), deadline(date(2028, 1, 5), round=ED2))
     assert only(build(school(*rows, round=ED2))).due.on == date(2028, 1, 5)
