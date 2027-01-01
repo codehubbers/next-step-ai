@@ -13,8 +13,9 @@ provenance (ADR 0003): source URL, fetch date and academic year.
 
 Ingested fields: admission rate, SAT (critical reading and math) and ACT
 percentile ranges, tuition and required fees (in-state and out-of-state,
-one combined amount), cost of attendance, undergraduate size, and 4-year
-completion rate.
+one combined amount), cost of attendance, housing (on-campus room and
+board), other living costs (books and supplies plus on-campus other
+expenses), undergraduate size, and 4-year completion rate.
 
 ### Rules enforced
 
@@ -37,6 +38,16 @@ completion rate.
   neither is `any`. Both go in `tuition_and_fees`, the combined amount,
   which replaces `tuition` + `required_fees` in a total and is never added
   to them.
+- **Living costs (issue #45):** `housing` is `latest.cost.roomboard.oncampus`
+  and `other_living_costs` is `latest.cost.booksupply` +
+  `latest.cost.otherexpense.oncampus`. Both are stored as `applicant_type`
+  `any` in academic year `2025-26` (IPEDS Institutional Characteristics,
+  per the Scorecard data dictionary — not residency- or Title IV-priced).
+  On-campus only: off-campus estimates never fill a missing on-campus
+  part, and `other_living_costs` is written only when both addends are
+  present — never a partial sum. `other_living_costs` rows carry a
+  provenance URL that returns both Scorecard component fields for that
+  school so the sum can be traced back to its inputs (ADR 0003).
 - **Unknown is never zero:** missing API values produce no fact row. A value
   that disappears from the source for the year FIELD_MAP currently maps is
   written back as `unknown` on its existing row. Rows from an earlier year

@@ -14,7 +14,8 @@
 
 The U.S. Department of Education's dataset, available through an API with a free api.data.gov key. It is the first source we ingest, because it is official, structured and covers almost every US institution.
 
-- **What we use:** admission rate, SAT and ACT ranges, tuition and fees, cost of attendance, size, location, outcomes.
+- **What we use:** admission rate, SAT and ACT ranges, tuition and fees, cost of attendance, housing (on-campus room and board), other living costs (books/supplies plus on-campus other expenses), size, location, outcomes.
+- **Living costs from Scorecard (issue #45):** `housing` comes from `latest.cost.roomboard.oncampus` and `other_living_costs` from `latest.cost.booksupply` + `latest.cost.otherexpense.oncampus` (summed only when both are published — never a partial sum). Both are stored as `applicant_type = any` in academic year `2025-26` (per Scorecard's data dictionary, IPEDS Institutional Characteristics — the same cohort year as tuition and fees). On-campus only: off-campus estimates are not substituted into a missing on-campus part, so a school with only off-campus figures has `housing` (and if `otherexpense.oncampus` is also missing, `other_living_costs`) unknown. `other_living_costs` stores a source URL pointing to both Scorecard component fields for that school.
 - **Limits:** the net price figures are computed for students who receive federal aid, which international students can't get. We can show tuition and cost of attendance, but not Scorecard's net price, as the cost for an international student. Its data also lags one to two cycles behind, which is why the fetch date and academic year on every value matter.
 
 ### Common Data Set
