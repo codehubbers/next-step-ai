@@ -15,13 +15,18 @@ cohorts differ), so each mapped field carries the academic year its value
 really applies to, taken from the data dictionary's "Most recent" cohort
 map. A single run no longer stamps every value with one wrong year.
 
-Living costs (issue #45): `housing` is on-campus room and board
+Living costs (issues #45 and #47): `housing` is on-campus room and board
 (`latest.cost.roomboard.oncampus`); `other_living_costs` is the sum of
 `latest.cost.booksupply` and `latest.cost.otherexpense.oncampus`. Both are
 stored as `any` in academic year `2025-26` (data dictionary: IPEDS
-Institutional Characteristics, not residency- or Title IV-priced). No
-off-campus figures fill in a missing on-campus one: a school missing any
-part leaves that part unknown, never a partial sum.
+Institutional Characteristics, not residency- or Title IV-priced).
+
+Off-campus estimates (#47) are stored in separate catalog fields, never
+substituted into an on-campus field here: `housing_off_campus` is
+`latest.cost.roomboard.offcampus`, and `other_living_costs_off_campus` is
+`latest.cost.booksupply` + `latest.cost.otherexpense.offcampus`. Each sum is
+written only when both of its addends are present — never a partial sum.
+The cost model decides when to use the complete off-campus pair, labelled.
 """
 
 from __future__ import annotations
@@ -45,6 +50,14 @@ ANY = "any"
 DOMESTIC = "domestic"
 INTERNATIONAL = "international"
 
+# Components of `other_living_costs` (books + on-campus other expenses) and
+# their off-campus counterparts (#47).
+BOOKSUPPLY_API_FIELD = "latest.cost.booksupply"
+OTHER_EXPENSE_ON_API_FIELD = "latest.cost.otherexpense.oncampus"
+HOUSING_API_FIELD = "latest.cost.roomboard.oncampus"
+ROOM_BOARD_OFF_API_FIELD = "latest.cost.roomboard.offcampus"
+OTHER_EXPENSE_OFF_API_FIELD = "latest.cost.otherexpense.offcampus"
+
 #: Fields we ingest, mapped to our fact schema.
 #: scorecard field -> (fact field, kind, unit, academic year, applicant_type)
 #:
@@ -65,11 +78,6 @@ INTERNATIONAL = "international"
 #: in-state amount is `domestic`. Neither is `any`. Both are tuition AND
 #: required fees in one amount, so they go in `tuition_and_fees`, which
 #: replaces `tuition` + `required_fees` in a total and is never added to them.
-#: Components of `other_living_costs` (books + on-campus other expenses).
-BOOKSUPPLY_API_FIELD = "latest.cost.booksupply"
-OTHER_EXPENSE_ON_API_FIELD = "latest.cost.otherexpense.oncampus"
-HOUSING_API_FIELD = "latest.cost.roomboard.oncampus"
-
 FIELD_MAP: dict[str, tuple[str, str, str | None, str, str]] = {
     "latest.admissions.admission_rate.overall": (
         "admission_rate",
@@ -181,7 +189,29 @@ FIELD_MAP: dict[str, tuple[str, str, str | None, str, str]] = {
         "2025-26",
         ANY,
     ),
+    # Issue #47: off-campus figures go in separate catalog fields; the cost
+    # model never sees them mixed into `housing` / `other_living_costs`.
+    ROOM_BOARD_OFF_API_FIELD: (
+        "housing_off_campus",
+        "amount",
+        "USD",
+        "2025-26",
+        ANY,
+    ),
+    # Second component of `other_living_costs_off_campus`; `booksupply` is
+    # shared with on-campus `other_living_costs` above. Both addends are
+    # combined in `map_record`, never written one alone.
+    OTHER_EXPENSE_OFF_API_FIELD: (
+        "other_living_costs_off_campus",
+        "amount",
+        "USD",
+        "2025-26",
+        ANY,
+    ),
 }
+
+#: Fact fields emitted only as a complete sum of two Scorecard components.
+SUM_LIVING_FIELDS = ("other_living_costs", "other_living_costs_off_campus")
 
 #: Net price fields exist in the payload but are federal-aid constructs.
 #: They must never reach our data as an international student's cost.
@@ -243,6 +273,17 @@ def _normalize_website(raw: Any) -> str | None:
     return url.replace(" ", "%20")
 
 
+def _living_sum_source_url(base_url: str, unit_id: str, other_expense_field: str) -> str:
+    query = urlencode(
+        {
+            "id": unit_id,
+            "fields": f"id,{BOOKSUPPLY_API_FIELD},{other_expense_field}",
+        },
+        safe=",",
+    )
+    return f"{base_url.rstrip('/')}/schools?{query}"
+
+
 def other_living_costs_source_url(base_url: str, unit_id: str) -> str:
     """A provenance URL returning both components of `other_living_costs`.
 
@@ -250,27 +291,26 @@ def other_living_costs_source_url(base_url: str, unit_id: str) -> str:
     Scorecard API (key travels in the header, so it is never in this URL),
     letting an explanation show where the sum came from (ADR 0003).
     """
-    query = urlencode(
-        {
-            "id": unit_id,
-            "fields": f"id,{BOOKSUPPLY_API_FIELD},{OTHER_EXPENSE_ON_API_FIELD}",
-        },
-        safe=",",
-    )
-    return f"{base_url.rstrip('/')}/schools?{query}"
+    return _living_sum_source_url(base_url, unit_id, OTHER_EXPENSE_ON_API_FIELD)
+
+
+def other_living_costs_off_campus_source_url(base_url: str, unit_id: str) -> str:
+    """A provenance URL returning `booksupply` and `otherexpense.offcampus` (#47)."""
+    return _living_sum_source_url(base_url, unit_id, OTHER_EXPENSE_OFF_API_FIELD)
 
 
 def map_record(raw: dict[str, Any], base_url: str = API_BASE) -> SchoolRecord:
     """Map one API result row to a SchoolRecord.
 
     Missing/None values are skipped so unknown stays unknown (ADR 0003),
-    never zero. `other_living_costs` is emitted only when both Scorecard
-    components are present, never as a partial sum. Net price is dropped
-    defensively even if FIELD_MAP grows.
+    never zero. Both `other_living_costs` and `other_living_costs_off_campus`
+    are emitted only when both of their own Scorecard components are present,
+    never as a partial sum. Net price is dropped defensively even if
+    FIELD_MAP grows.
     """
     values: list[MappedValue] = []
     for api_field, (fact_field, kind, _unit, academic_year, applicant_type) in FIELD_MAP.items():
-        if fact_field == "other_living_costs":
+        if fact_field in SUM_LIVING_FIELDS:
             continue  # composite field: handled below from both components together
         v = raw.get(api_field)
         if _is_number(v):
@@ -284,21 +324,25 @@ def map_record(raw: dict[str, Any], base_url: str = API_BASE) -> SchoolRecord:
                 )
             )
     books = raw.get(BOOKSUPPLY_API_FIELD)
-    other_expense = raw.get(OTHER_EXPENSE_ON_API_FIELD)
-    if _is_number(books) and _is_number(other_expense):
-        books_spec = FIELD_MAP[BOOKSUPPLY_API_FIELD]
-        other_spec = FIELD_MAP[OTHER_EXPENSE_ON_API_FIELD]
-        if books_spec[3] == other_spec[3] and books_spec[4] == other_spec[4]:
-            values.append(
-                MappedValue(
-                    field=books_spec[0],
-                    kind=books_spec[1],
-                    value=float(books) + float(other_expense),
-                    academic_year=books_spec[3],
-                    applicant_type=books_spec[4],
-                    source_url=other_living_costs_source_url(base_url, str(raw["id"])),
+    for other_exp_field, url_fn in (
+        (OTHER_EXPENSE_ON_API_FIELD, other_living_costs_source_url),
+        (OTHER_EXPENSE_OFF_API_FIELD, other_living_costs_off_campus_source_url),
+    ):
+        other_expense = raw.get(other_exp_field)
+        if _is_number(books) and _is_number(other_expense):
+            books_spec = FIELD_MAP[BOOKSUPPLY_API_FIELD]
+            other_spec = FIELD_MAP[other_exp_field]
+            if books_spec[3] == other_spec[3] and books_spec[4] == other_spec[4]:
+                values.append(
+                    MappedValue(
+                        field=other_spec[0],
+                        kind=other_spec[1],
+                        value=float(books) + float(other_expense),
+                        academic_year=other_spec[3],
+                        applicant_type=other_spec[4],
+                        source_url=url_fn(base_url, str(raw["id"])),
+                    )
                 )
-            )
     # Belt and braces: even if FIELD_MAP is extended wrongly later, net price
     # can never become a fact.
     values = [v for v in values if "net_price" not in v.field and "avg_net_price" not in v.field]

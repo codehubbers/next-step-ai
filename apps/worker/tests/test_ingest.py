@@ -75,10 +75,10 @@ def test_ingests_schools_and_facts(session, sample_records):
     assert harvard.latitude == pytest.approx(42.374471)
     assert harvard.longitude == pytest.approx(-71.118313)
     assert harvard.website == "https://www.harvard.edu"
-    # 14 mapped values (Harvard has all fields; in-state + out-of-state are two
-    # tuition_and_fees rows; housing and other_living_costs add two more).
+    # 16 mapped values (Harvard has all fields; in-state + out-of-state are two
+    # tuition_and_fees rows; on-campus and off-campus living add four more).
     facts = session.scalars(select(SchoolFact).where(SchoolFact.school_id == harvard.id)).all()
-    assert len(facts) == 14
+    assert len(facts) == 16
 
 
 def test_the_run_is_logged_as_succeeded(session, sample_records):
@@ -87,7 +87,7 @@ def test_the_run_is_logged_as_succeeded(session, sample_records):
     assert run.finished_at is not None
     assert run.error is None
     assert run.schools_seen == 2
-    assert run.facts_written == 14
+    assert run.facts_written == 16
     stored = session.scalar(select(IngestionRun).where(IngestionRun.id == run.id))
     assert stored is not None and stored.status == "succeeded"
 
@@ -97,11 +97,16 @@ def test_every_fact_carries_provenance(session, sample_records):
     facts = session.scalars(select(SchoolFact)).all()
     assert facts, "expected facts"
     for fact in facts:
-        if fact.field == "other_living_costs":
+        if fact.field in ("other_living_costs", "other_living_costs_off_campus"):
             assert fact.source_url != SOURCE_URL
             assert fact.source_url.startswith(SOURCE_URL + "?")
             assert "latest.cost.booksupply" in fact.source_url
-            assert "latest.cost.otherexpense.oncampus" in fact.source_url
+            expense = (
+                "latest.cost.otherexpense.oncampus"
+                if fact.field == "other_living_costs"
+                else "latest.cost.otherexpense.offcampus"
+            )
+            assert expense in fact.source_url
             assert "id=" in fact.source_url
         else:
             assert fact.source_url == SOURCE_URL
@@ -319,6 +324,14 @@ def test_living_costs_ingested_as_any_with_2025_26_year(session, sample_records)
     assert _fact_value(session, "housing", applicant_type=DOMESTIC) is None
     assert _fact_value(session, "other_living_costs", applicant_type=DOMESTIC) is None
 
+    # Issue #47: off-campus figures are stored under their own fields, same year/type.
+    housing_off = _fact_value(session, "housing_off_campus", applicant_type=ANY)
+    other_off = _fact_value(session, "other_living_costs_off_campus", applicant_type=ANY)
+    assert housing_off is not None and float(housing_off.value_number) == 18000.0
+    assert other_off is not None and float(other_off.value_number) == 7000.0
+    assert housing_off.academic_year == "2025-26" and other_off.academic_year == "2025-26"
+    assert housing_off.currency == "USD" and other_off.currency == "USD"
+
 
 def test_partial_living_sum_is_unknown_not_partial(session, sample_records):
     """Missing books or on-campus other expense leaves other_living_costs unknown."""
@@ -338,8 +351,8 @@ def test_partial_living_sum_is_unknown_not_partial(session, sample_records):
         assert housing is not None and float(housing.value_number) == 22130.0
 
 
-def test_only_off_campus_figures_store_no_housing(session):
-    """A school with only off-campus estimates stores no housing row (unknown, not 0)."""
+def test_only_off_campus_figures_store_no_on_campus_living_rows(session):
+    """A school with only off-campus estimates (#47) stores those apart, never in housing."""
     raw = {
         "id": 166683,
         "school.name": "Off Campus Only College",
@@ -352,8 +365,40 @@ def test_only_off_campus_figures_store_no_housing(session):
         select(School).join(SchoolIdentifier).where(SchoolIdentifier.external_id == "166683")
     )
     assert college is not None
-    facts = session.scalars(select(SchoolFact).where(SchoolFact.school_id == college.id)).all()
-    assert facts == []  # neither housing nor a partial other_living_costs was written
+    assert _fact_value(session, "housing", school_id=college.id) is None
+    assert _fact_value(session, "other_living_costs", school_id=college.id) is None
+    housing_off = _fact_value(session, "housing_off_campus", school_id=college.id)
+    other_off = _fact_value(session, "other_living_costs_off_campus", school_id=college.id)
+    assert housing_off is not None and float(housing_off.value_number) == 14000.0
+    assert other_off is not None and float(other_off.value_number) == 5500.0
+
+
+def test_disappeared_off_campus_sum_flips_to_unknown_without_duplicates(session, sample_records):
+    """An off-campus sum losing one input flips to unknown on the same row; on-campus is intact."""
+    from urllib.parse import parse_qs, urlparse
+
+    _run(session, [sample_records[0]])
+    known = _fact_value(session, "other_living_costs_off_campus", status="known")
+    assert known is not None
+    row_id = known.id
+    qs = parse_qs(urlparse(known.source_url).query)
+    assert qs["id"] == ["166027"]
+    assert qs["fields"] == ["id,latest.cost.booksupply,latest.cost.otherexpense.offcampus"]
+
+    raw = dict(SAMPLE_PAYLOAD["results"][0])
+    raw["latest.cost.otherexpense.offcampus"] = None
+    _run(session, [map_record(raw)])
+    unknown = _fact_value(session, "other_living_costs_off_campus", status="unknown")
+    assert unknown is not None and unknown.id == row_id and unknown.value_number is None
+    _run(session, [map_record(raw)])
+    rows = session.scalars(
+        select(SchoolFact).where(SchoolFact.field == "other_living_costs_off_campus")
+    ).all()
+    assert len(rows) == 1
+    # On-campus living figures are untouched by an off-campus change.
+    assert _fact_value(session, "other_living_costs", status="known") is not None
+    housing_off = _fact_value(session, "housing_off_campus", status="known")
+    assert housing_off is not None and float(housing_off.value_number) == 18000.0
 
 
 def test_disappeared_living_sum_flips_to_unknown_without_duplicates(session, sample_records):

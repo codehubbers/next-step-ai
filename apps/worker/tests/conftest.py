@@ -51,7 +51,7 @@ SAMPLE_PAYLOAD = {
             "latest.cost.roomboard.oncampus": 22130,
             "latest.cost.booksupply": 1000,
             "latest.cost.otherexpense.oncampus": 5427,
-            # Off-campus figures exist in real payloads; they never fill housing.
+            # Off-campus figures go to separate *_off_campus fields (#47), never `housing`.
             "latest.cost.roomboard.offcampus": 18000,
             "latest.cost.otherexpense.offcampus": 6000,
             "latest.student.size": 9655,
