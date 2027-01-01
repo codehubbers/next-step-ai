@@ -10,6 +10,8 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.168",
     "litellm>=1.115.1",
+    # Time zones for deadlines: Windows and slim images have no system copy.
+    "tzdata>=2026.1",
     "uvicorn[standard]>=0.30",
 ]
 

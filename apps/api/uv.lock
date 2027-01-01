@@ -1287,6 +1287,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "litellm" },
+    { name = "tzdata" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1304,6 +1305,7 @@ requires-dist = [
     { name = "litellm", specifier = ">=1.115.1" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17" },
+    { name = "tzdata", specifier = ">=2026.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 provides-extras = ["dev"]

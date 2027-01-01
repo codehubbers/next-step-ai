@@ -28,7 +28,7 @@ class Fact:
     fetched_at: datetime
 
 
-def _year_start(academic_year: str) -> int:
+def start_year(academic_year: str) -> int:
     return int(academic_year.split("-", 1)[0])
 
 
@@ -47,23 +47,23 @@ def of_cycle(
     `max_cohort_lag_years` optionally ignores cohorts starting more than that many years
     before the cycle's start year.
     """
-    cycle_start = _year_start(admission_cycle)
+    cycle_start = start_year(admission_cycle)
     min_year_start = (
         cycle_start - max_cohort_lag_years if max_cohort_lag_years is not None else None
     )
     candidates = [
         f
         for f in facts
-        if _year_start(f.academic_year) <= cycle_start
-        and (min_year_start is None or _year_start(f.academic_year) >= min_year_start)
+        if start_year(f.academic_year) <= cycle_start
+        and (min_year_start is None or start_year(f.academic_year) >= min_year_start)
     ]
     newest: dict[tuple[str, str], int] = {}
     for fact in candidates:
         key = (fact.field, fact.applicant_type)
-        year_start = _year_start(fact.academic_year)
+        year_start = start_year(fact.academic_year)
         newest[key] = max(newest.get(key, year_start), year_start)
     return [
-        f for f in candidates if _year_start(f.academic_year) == newest[(f.field, f.applicant_type)]
+        f for f in candidates if start_year(f.academic_year) == newest[(f.field, f.applicant_type)]
     ]
 
 

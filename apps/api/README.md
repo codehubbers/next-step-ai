@@ -34,6 +34,12 @@ handling and answers. So far:
   missing. Schools without enough data are listed apart, and target countries
   outside `countries.COVERED` are named as not covered yet. No HTTP route yet:
   the API doesn't read the catalog.
+- The checklist ([`checklist.py`](src/nextstep_api/checklist.py), issue #53):
+  the schools in a plan, with their requirement and deadline rows, an admission
+  cycle and the current time in; tasks out, grouped into this week, later, no
+  date and passed. A date comes only from a source for that cycle, in the
+  school's time zone; otherwise the task says why it has none. No HTTP route
+  and no storage yet: see the [draft response](#checklist-response-draft).
 
 The API never imports `apps/worker`: it talks to it through the database and
 a queue. It does not use the database yet. When it does, the shared catalog
@@ -71,6 +77,93 @@ uv run pytest
 ```
 
 CI runs the same three checks: [`.github/workflows/api.yml`](../../.github/workflows/api.yml).
+
+## Checklist response (draft)
+
+What the plan pages (#54) can expect once the route exists. A test compares this
+example with the code. It is built for 27 October 2027, for a student applying
+in 2027-28. Example University's application task, also due this week, is left
+out to keep it short.
+
+- `due.on` is either a date, or null with the reason in `due.no_date`:
+  `unknown`, `earlier_cycle_only`, `rolling` or `round_not_chosen`.
+- `due.days_left` is counted in `due.time_zone`, the school's, not the student's.
+- `due.sources_disagree` means another source gives another date: ask the
+  student to check with the school.
+- `confirmed: false` means the source doesn't say whether the school asks for
+  it, or which score it wants.
+- `requirements_unknown` lists the schools whose requirements we don't have.
+  Their list is incomplete, not empty.
+- `id` stays the same when a date changes, so a saved plan can refer to it.
+
+<!-- checklist example -->
+```json
+{
+  "academic_year": "2027-28",
+  "this_week": [
+    {
+      "id": "1:2027:test:toefl ibt",
+      "school_id": "1",
+      "school_name": "Example University",
+      "kind": "test",
+      "name": "TOEFL iBT",
+      "language": "en",
+      "round": {
+        "name": "regular",
+        "number": 1
+      },
+      "minimum_score": null,
+      "confirmed": true,
+      "from_earlier_cycle": false,
+      "source": {
+        "url": "https://s.example.edu/requirements",
+        "academic_year": "2027-28",
+        "fetched_at": "2027-09-01T00:00:00Z"
+      },
+      "due": {
+        "on": "2027-11-01",
+        "time_zone": "America/New_York",
+        "days_left": 5,
+        "no_date": null,
+        "source": {
+          "url": "https://s.example.edu/deadlines",
+          "academic_year": "2027-28",
+          "fetched_at": "2027-09-01T00:00:00Z"
+        },
+        "sources_disagree": false
+      }
+    }
+  ],
+  "later": [],
+  "no_date": [
+    {
+      "id": "2:2027:application",
+      "school_id": "2",
+      "school_name": "Sample College",
+      "kind": "application",
+      "name": null,
+      "language": null,
+      "round": null,
+      "minimum_score": null,
+      "confirmed": true,
+      "from_earlier_cycle": false,
+      "source": null,
+      "due": {
+        "on": null,
+        "time_zone": null,
+        "days_left": null,
+        "no_date": "unknown",
+        "source": null,
+        "sources_disagree": false
+      }
+    }
+  ],
+  "passed": [],
+  "requirements_unknown": [
+    "2"
+  ]
+}
+```
 
 ## Model gateway (issue #10, ADR 0002)
 
