@@ -21,6 +21,49 @@ The shortlist comes from real data and simple rules anyone can read. The AI turn
 | [Roadmap](docs/roadmap.md)                 | Phases, who is on what, open questions                                 |
 | [Decisions](docs/adr/)                     | Short records of the choices we made and why                           |
 
+## Run locally
+
+Docker Compose starts PostgreSQL with pgvector and runs pending catalog migrations. It does not
+start the web app, API, or worker.
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env` to set your database password and host port. If you change the password, update
+`DATABASE_URL` there too for tools you run directly on your machine. Then, from the repository root:
+
+```sh
+docker compose up -d
+docker compose ps -a
+docker compose logs migrate
+```
+
+The tables are in the
+`catalog` schema, not `public`. PostgreSQL data persists in `./pg_data` when you stop the stack:
+
+```sh
+docker compose down
+```
+
+As of now, individual services must be run in <b>separate terminals</b>. They will be added to compose at a later point of time. To run the application services directly on your machine while keeping the database in Compose, start the web app and API in separate terminals:
+
+```sh
+cd apps/web
+bun install
+bun run dev
+```
+
+```sh
+cd apps/api
+uv sync --extra dev
+uv run uvicorn nextstep_api.main:app --reload
+```
+
+The worker is a separate, manually invoked College Scorecard importer, not a service started by Compose. To run it,
+configure `DATA_GOV_API_KEY` and a host-accessible `DATABASE_URL` (use `localhost`, not the Compose
+hostname `postgres`), then follow the [worker instructions](apps/worker/README.md).
+
 ## Contributing
 
 1. Ideas and open questions go to [Discussions](https://github.com/codehubbers/next-step-ai/discussions).
