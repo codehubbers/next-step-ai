@@ -14,6 +14,14 @@ Scorecard's `latest` view mixes cohort years (admissions, cost and completion
 cohorts differ), so each mapped field carries the academic year its value
 really applies to, taken from the data dictionary's "Most recent" cohort
 map. A single run no longer stamps every value with one wrong year.
+
+Living costs (issue #45): `housing` is on-campus room and board
+(`latest.cost.roomboard.oncampus`); `other_living_costs` is the sum of
+`latest.cost.booksupply` and `latest.cost.otherexpense.oncampus`. Both are
+stored as `any` in academic year `2025-26` (data dictionary: IPEDS
+Institutional Characteristics, not residency- or Title IV-priced). No
+off-campus figures fill in a missing on-campus one: a school missing any
+part leaves that part unknown, never a partial sum.
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ import os
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -56,6 +65,11 @@ INTERNATIONAL = "international"
 #: in-state amount is `domestic`. Neither is `any`. Both are tuition AND
 #: required fees in one amount, so they go in `tuition_and_fees`, which
 #: replaces `tuition` + `required_fees` in a total and is never added to them.
+#: Components of `other_living_costs` (books + on-campus other expenses).
+BOOKSUPPLY_API_FIELD = "latest.cost.booksupply"
+OTHER_EXPENSE_ON_API_FIELD = "latest.cost.otherexpense.oncampus"
+HOUSING_API_FIELD = "latest.cost.roomboard.oncampus"
+
 FIELD_MAP: dict[str, tuple[str, str, str | None, str, str]] = {
     "latest.admissions.admission_rate.overall": (
         "admission_rate",
@@ -141,6 +155,32 @@ FIELD_MAP: dict[str, tuple[str, str, str | None, str, str]] = {
         "2019-20",
         ANY,
     ),
+    # Issue #45: housing is on-campus room and board. On-campus only — no
+    # off-campus fallback — so the two living fields describe one situation.
+    HOUSING_API_FIELD: (
+        "housing",
+        "amount",
+        "USD",
+        "2025-26",
+        ANY,
+    ),
+    # The two components of `other_living_costs`: mapped together by
+    # `map_record` (never one alone), listed here so `_request` fetches
+    # both and `fact_spec` / `current_years_by_field` know their kind and year.
+    BOOKSUPPLY_API_FIELD: (
+        "other_living_costs",
+        "amount",
+        "USD",
+        "2025-26",
+        ANY,
+    ),
+    OTHER_EXPENSE_ON_API_FIELD: (
+        "other_living_costs",
+        "amount",
+        "USD",
+        "2025-26",
+        ANY,
+    ),
 }
 
 #: Net price fields exist in the payload but are federal-aid constructs.
@@ -157,6 +197,9 @@ class MappedValue:
     value: float
     academic_year: str
     applicant_type: str
+    # Per-value provenance override (used by combined facts whose inputs are
+    # two API fields); None uses the ingestion run's source URL.
+    source_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -200,14 +243,35 @@ def _normalize_website(raw: Any) -> str | None:
     return url.replace(" ", "%20")
 
 
-def map_record(raw: dict[str, Any]) -> SchoolRecord:
+def other_living_costs_source_url(base_url: str, unit_id: str) -> str:
+    """A provenance URL returning both components of `other_living_costs`.
+
+    Points at this school's `booksupply` and `otherexpense.oncampus` on the
+    Scorecard API (key travels in the header, so it is never in this URL),
+    letting an explanation show where the sum came from (ADR 0003).
+    """
+    query = urlencode(
+        {
+            "id": unit_id,
+            "fields": f"id,{BOOKSUPPLY_API_FIELD},{OTHER_EXPENSE_ON_API_FIELD}",
+        },
+        safe=",",
+    )
+    return f"{base_url.rstrip('/')}/schools?{query}"
+
+
+def map_record(raw: dict[str, Any], base_url: str = API_BASE) -> SchoolRecord:
     """Map one API result row to a SchoolRecord.
 
     Missing/None values are skipped so unknown stays unknown (ADR 0003),
-    never zero. Net price is dropped defensively even if FIELD_MAP grows.
+    never zero. `other_living_costs` is emitted only when both Scorecard
+    components are present, never as a partial sum. Net price is dropped
+    defensively even if FIELD_MAP grows.
     """
     values: list[MappedValue] = []
     for api_field, (fact_field, kind, _unit, academic_year, applicant_type) in FIELD_MAP.items():
+        if fact_field == "other_living_costs":
+            continue  # composite field: handled below from both components together
         v = raw.get(api_field)
         if _is_number(v):
             values.append(
@@ -217,6 +281,22 @@ def map_record(raw: dict[str, Any]) -> SchoolRecord:
                     value=float(v),
                     academic_year=academic_year,
                     applicant_type=applicant_type,
+                )
+            )
+    books = raw.get(BOOKSUPPLY_API_FIELD)
+    other_expense = raw.get(OTHER_EXPENSE_ON_API_FIELD)
+    if _is_number(books) and _is_number(other_expense):
+        books_spec = FIELD_MAP[BOOKSUPPLY_API_FIELD]
+        other_spec = FIELD_MAP[OTHER_EXPENSE_ON_API_FIELD]
+        if books_spec[3] == other_spec[3] and books_spec[4] == other_spec[4]:
+            values.append(
+                MappedValue(
+                    field=books_spec[0],
+                    kind=books_spec[1],
+                    value=float(books) + float(other_expense),
+                    academic_year=books_spec[3],
+                    applicant_type=books_spec[4],
+                    source_url=other_living_costs_source_url(base_url, str(raw["id"])),
                 )
             )
     # Belt and braces: even if FIELD_MAP is extended wrongly later, net price
@@ -295,7 +375,7 @@ class ScorecardClient:
             results: Iterable[dict[str, Any]] = payload.get("results", [])
             results = list(results)
             for raw in results:
-                yield map_record(raw)
+                yield map_record(raw, base_url=self.base_url)
             total = payload.get("metadata", {}).get("total", 0)
             page += 1
             if not results or page * self.per_page >= total:

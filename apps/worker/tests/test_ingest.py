@@ -13,7 +13,9 @@ from worker.ingest import (
     run_ingestion,
     stale_threshold,
 )
-from worker.scorecard import ANY, DOMESTIC, INTERNATIONAL, SOURCE_NAME
+from worker.scorecard import ANY, DOMESTIC, INTERNATIONAL, SOURCE_NAME, map_record
+
+from .conftest import SAMPLE_PAYLOAD
 
 SOURCE_URL = "https://api.data.gov/ed/collegescorecard/v1/schools"
 # December 2026: the running cycle is 2026. Fall 2024 values are already older
@@ -73,10 +75,10 @@ def test_ingests_schools_and_facts(session, sample_records):
     assert harvard.latitude == pytest.approx(42.374471)
     assert harvard.longitude == pytest.approx(-71.118313)
     assert harvard.website == "https://www.harvard.edu"
-    # 12 mapped values (Harvard has all fields; in-state + out-of-state are two
-    # tuition_and_fees rows).
+    # 14 mapped values (Harvard has all fields; in-state + out-of-state are two
+    # tuition_and_fees rows; housing and other_living_costs add two more).
     facts = session.scalars(select(SchoolFact).where(SchoolFact.school_id == harvard.id)).all()
-    assert len(facts) == 12
+    assert len(facts) == 14
 
 
 def test_the_run_is_logged_as_succeeded(session, sample_records):
@@ -85,7 +87,7 @@ def test_the_run_is_logged_as_succeeded(session, sample_records):
     assert run.finished_at is not None
     assert run.error is None
     assert run.schools_seen == 2
-    assert run.facts_written == 12
+    assert run.facts_written == 14
     stored = session.scalar(select(IngestionRun).where(IngestionRun.id == run.id))
     assert stored is not None and stored.status == "succeeded"
 
@@ -95,7 +97,14 @@ def test_every_fact_carries_provenance(session, sample_records):
     facts = session.scalars(select(SchoolFact)).all()
     assert facts, "expected facts"
     for fact in facts:
-        assert fact.source_url == SOURCE_URL
+        if fact.field == "other_living_costs":
+            assert fact.source_url != SOURCE_URL
+            assert fact.source_url.startswith(SOURCE_URL + "?")
+            assert "latest.cost.booksupply" in fact.source_url
+            assert "latest.cost.otherexpense.oncampus" in fact.source_url
+            assert "id=" in fact.source_url
+        else:
+            assert fact.source_url == SOURCE_URL
         assert fact.fetched_at is not None
         # Each value keeps its real cohort year, not the run year.
         assert fact.academic_year in {"2024", "2024-25", "2025-26", "2019-20"}
@@ -295,3 +304,77 @@ def test_failure_is_audited_and_rerun_is_clean(session, sample_records):
     facts = session.scalars(select(SchoolFact)).all()
     keys = [(f.school_id, f.field, f.academic_year, f.applicant_type, f.source_url) for f in facts]
     assert len(keys) == len(set(keys))
+
+
+def test_living_costs_ingested_as_any_with_2025_26_year(session, sample_records):
+    """Issue #45: housing and other_living_costs stored for all applicants in 2025-26."""
+    _run(session, sample_records)
+    housing = _fact_value(session, "housing", applicant_type=ANY)
+    other = _fact_value(session, "other_living_costs", applicant_type=ANY)
+    assert housing is not None and float(housing.value_number) == 22130.0
+    assert other is not None and float(other.value_number) == 6427.0
+    assert housing.academic_year == "2025-26" and other.academic_year == "2025-26"
+    assert housing.currency == "USD" and other.currency == "USD"
+    # Never stored for domestic-only applicant types.
+    assert _fact_value(session, "housing", applicant_type=DOMESTIC) is None
+    assert _fact_value(session, "other_living_costs", applicant_type=DOMESTIC) is None
+
+
+def test_partial_living_sum_is_unknown_not_partial(session, sample_records):
+    """Missing books or on-campus other expense leaves other_living_costs unknown."""
+    for missing_api_field in (
+        "latest.cost.booksupply",
+        "latest.cost.otherexpense.oncampus",
+    ):
+        # Fresh session per run isn't needed: only one school row per external_id,
+        # and each partial variant writes no known other_living_costs row.
+        raw = dict(SAMPLE_PAYLOAD["results"][0])
+        raw[missing_api_field] = None
+        _run(session, [map_record(raw)])
+        known = _fact_value(session, "other_living_costs", status="known")
+        assert known is None  # cost model names other_living_costs as the missing part
+        # Housing is complete on its own and stays known.
+        housing = _fact_value(session, "housing", status="known")
+        assert housing is not None and float(housing.value_number) == 22130.0
+
+
+def test_only_off_campus_figures_store_no_housing(session):
+    """A school with only off-campus estimates stores no housing row (unknown, not 0)."""
+    raw = {
+        "id": 166683,
+        "school.name": "Off Campus Only College",
+        "latest.cost.roomboard.offcampus": 14000,
+        "latest.cost.otherexpense.offcampus": 4000,
+        "latest.cost.booksupply": 1500,
+    }
+    _run(session, [map_record(raw)])
+    college = session.scalar(
+        select(School).join(SchoolIdentifier).where(SchoolIdentifier.external_id == "166683")
+    )
+    assert college is not None
+    facts = session.scalars(select(SchoolFact).where(SchoolFact.school_id == college.id)).all()
+    assert facts == []  # neither housing nor a partial other_living_costs was written
+
+
+def test_disappeared_living_sum_flips_to_unknown_without_duplicates(session, sample_records):
+    """A previously known sum whose input vanishes becomes unknown on the same row."""
+    from urllib.parse import parse_qs, urlparse
+
+    harvard = sample_records[0]
+    _run(session, [harvard])
+    known = _fact_value(session, "other_living_costs", status="known")
+    assert known is not None
+    row_id = known.id
+    url = known.source_url
+    qs = parse_qs(urlparse(url).query)
+    assert qs["id"] == ["166027"]
+    assert qs["fields"] == ["id,latest.cost.booksupply,latest.cost.otherexpense.oncampus"]
+
+    raw = dict(SAMPLE_PAYLOAD["results"][0])
+    raw["latest.cost.otherexpense.oncampus"] = None
+    _run(session, [map_record(raw)])
+    unknown = _fact_value(session, "other_living_costs", status="unknown")
+    assert unknown is not None and unknown.id == row_id and unknown.value_number is None
+    _run(session, [map_record(raw)])
+    rows = session.scalars(select(SchoolFact).where(SchoolFact.field == "other_living_costs")).all()
+    assert len(rows) == 1

@@ -29,7 +29,7 @@ from next_step_data.models import (
     SchoolFact,
     SchoolIdentifier,
 )
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .scorecard import (
@@ -210,10 +210,15 @@ def _mark_disappeared_unknown(
     year's rows are history and must not be erased.
     """
     written = 0
+    # Match both rows stored under the run's URL and rows carrying a
+    # per-value query URL on the same endpoint (e.g. other_living_costs).
     existing = session.scalars(
         select(SchoolFact).where(
             SchoolFact.school_id == school.id,
-            SchoolFact.source_url == source_url,
+            or_(
+                SchoolFact.source_url == source_url,
+                SchoolFact.source_url.like(f"{source_url}?%"),
+            ),
         )
     )
     for fact in existing:
@@ -260,7 +265,7 @@ def run_ingestion(
                     status="known",
                     value=mv.value,
                     currency=currency,
-                    source_url=source_url,
+                    source_url=mv.source_url or source_url,
                     fetched_at=fetched_at,
                 )
                 seen_keys.add((mv.field, mv.academic_year, mv.applicant_type))

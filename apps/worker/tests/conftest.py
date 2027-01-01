@@ -47,6 +47,13 @@ SAMPLE_PAYLOAD = {
             "latest.cost.tuition.out_of_state": 57261,
             "latest.cost.tuition.in_state": 57261,
             "latest.cost.attendance.academic_year": 86393,
+            # Living costs (issue #45): real Harvard values checked in the API.
+            "latest.cost.roomboard.oncampus": 22130,
+            "latest.cost.booksupply": 1000,
+            "latest.cost.otherexpense.oncampus": 5427,
+            # Off-campus figures exist in real payloads; they never fill housing.
+            "latest.cost.roomboard.offcampus": 18000,
+            "latest.cost.otherexpense.offcampus": 6000,
             "latest.student.size": 9655,
             "latest.completion.completion_rate_4yr_150nt": 0.98,
             # Net price fields are present in real payloads; they must be dropped.

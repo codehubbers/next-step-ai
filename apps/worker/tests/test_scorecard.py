@@ -1,13 +1,19 @@
 """Mapping rules: correct fields, per-field years, cost applicant types, no net price."""
 
 from worker.scorecard import (
+    ANY,
     DOMESTIC,
     FIELD_MAP,
     INTERNATIONAL,
     map_record,
+    other_living_costs_source_url,
 )
 
 from .conftest import SAMPLE_PAYLOAD
+
+BOOKS = "latest.cost.booksupply"
+OTHER_EXP = "latest.cost.otherexpense.oncampus"
+ROOM_BOARD = "latest.cost.roomboard.oncampus"
 
 
 def test_maps_core_fields(sample_records):
@@ -18,6 +24,8 @@ def test_maps_core_fields(sample_records):
     assert by_field["sat_math_75th_percentile"].value == 800.0
     assert by_field["tuition_and_fees"].value == 57261.0
     assert by_field["cost_of_attendance"].value == 86393.0
+    assert by_field["housing"].value == 22130.0
+    assert by_field["other_living_costs"].value == 6427.0  # 1000 books + 5427 other
     assert by_field["undergraduate_enrollment"].value == 9655.0
     assert by_field["completion_rate"].value == 0.98
 
@@ -40,6 +48,8 @@ def test_each_value_carries_its_real_cohort_year(sample_records):
     assert by_field["cost_of_attendance"].academic_year == "2024-25"
     # Tuition and fees: the next academic year.
     assert by_field["tuition_and_fees"].academic_year == "2025-26"
+    assert by_field["housing"].academic_year == "2025-26"
+    assert by_field["other_living_costs"].academic_year == "2025-26"
     # Completion rate: the year its cohort started.
     assert by_field["completion_rate"].academic_year == "2019-20"
 
@@ -107,3 +117,65 @@ def test_website_spaces_are_encoded():
 
 def test_raw_payload_fixture_is_valid():
     assert SAMPLE_PAYLOAD["metadata"]["total"] == 2
+
+
+def test_living_costs_are_applicant_type_any(sample_records):
+    """Room and board and other living costs aren't residency-priced (ADR 0007)."""
+    harvard = sample_records[0]
+    for field in ("housing", "other_living_costs"):
+        rows = [v for v in harvard.values if v.field == field]
+        assert len(rows) == 1
+        assert rows[0].applicant_type == ANY
+
+
+def test_no_off_campus_fallback():
+    """On-campus only (#45): off-campus figures never fill a missing on-campus part."""
+    raw = dict(SAMPLE_PAYLOAD["results"][0])
+    raw.pop(ROOM_BOARD)  # off-campus roomboard is present in conftest's payload
+    record = map_record(raw)
+    by_field = {v.field: v for v in record.values}
+    assert "housing" not in by_field
+    assert by_field["other_living_costs"].value == 6427.0  # books + otherexpense.oncampus intact
+
+
+def test_other_living_costs_is_never_a_partial_sum():
+    for missing in (BOOKS, OTHER_EXP):
+        raw = dict(SAMPLE_PAYLOAD["results"][0])
+        raw[missing] = None
+        record = map_record(raw)
+        by_field = {v.field: v for v in record.values}
+        assert "other_living_costs" not in by_field
+        assert "housing" in by_field  # housing itself is complete
+    # A boolean is not a numeric amount.
+    raw = dict(SAMPLE_PAYLOAD["results"][0])
+    raw[BOOKS] = True
+    assert "other_living_costs" not in {v.field for v in map_record(raw).values}
+
+
+def test_only_off_campus_figures_leave_housing_unknown():
+    """Commuter-style school with off-campus estimates only: housing stays unknown."""
+    raw = {
+        "id": 999999,
+        "school.name": "Off Campus Only",
+        ROOM_BOARD: None,
+        OTHER_EXP: None,
+        BOOKS: 1500,
+        "latest.cost.roomboard.offcampus": 14000,
+        "latest.cost.otherexpense.offcampus": 4000,
+    }
+    assert map_record(raw).values == []  # no partial sum from books alone, no housing
+
+
+def test_other_living_costs_source_url_points_to_both_fields():
+    record = map_record(SAMPLE_PAYLOAD["results"][0])
+    by_field = {v.field: v for v in record.values}
+    url = by_field["other_living_costs"].source_url
+    assert url is not None and " " not in url and "api_key" not in url
+    assert url.startswith("https://api.data.gov/ed/collegescorecard/v1/schools?")
+    assert "id=166027" in url
+    assert BOOKS in url and OTHER_EXP in url
+    assert by_field["housing"].source_url is None
+    assert other_living_costs_source_url("https://example.test/api/", "42") == (
+        "https://example.test/api/schools?id=42"
+        "&fields=id,latest.cost.booksupply,latest.cost.otherexpense.oncampus"
+    )
