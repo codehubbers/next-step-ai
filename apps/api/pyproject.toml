@@ -10,6 +10,9 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.168",
     "litellm>=1.115.1",
+    # The shared catalog models (ADR 0007). The API only reads the catalog.
+    "next-step-data",
+    "sqlalchemy>=2.1",
     "uvicorn[standard]>=0.30",
 ]
 
@@ -23,6 +26,10 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# A sibling package in the monorepo, so it is installed from source, not from a registry.
+[tool.uv.sources]
+next-step-data = { path = "../../packages/data-model", editable = true }
 
 [tool.ruff]
 line-length = 100

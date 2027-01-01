@@ -35,13 +35,17 @@ handling and answers. So far:
   Ordered by label, then name, never by cost. Over-budget schools stay, with
   the amount they are over before aid; so do unknown-cost schools, with what's
   missing. Schools without enough data are listed apart, and target countries
-  outside `countries.COVERED` are named as not covered yet. No HTTP route yet:
-  the API doesn't read the catalog.
+  outside `countries.COVERED` are named as not covered yet. No HTTP route yet
+  (#69).
+- Reading the catalog ([`catalog.py`](src/nextstep_api/catalog.py), issue #69):
+  the schools of the countries searched, with their facts, in one query. It
+  passes on unknown values, every year and every source as they are stored;
+  the rules choose between them. No route calls it yet.
 
 The API never imports `apps/worker`: it talks to it through the database and
-a queue. It does not use the database yet. When it does, the shared catalog
-models come from `packages/data-model` (`next_step_data`), and the API keeps
-its own schema rather than writing into `catalog`.
+a queue. The shared catalog models come from `packages/data-model`
+(`next_step_data`). The API only reads `catalog`; anything it stores later goes
+into its own schema.
 
 ## Run it
 
@@ -89,7 +93,15 @@ uv run ruff check .
 uv run pytest
 ```
 
-CI runs the same three checks: [`.github/workflows/api.yml`](../../.github/workflows/api.yml).
+The catalog tests need PostgreSQL 18 with pgvector, and are skipped without
+`DATABASE_URL`. Point it at a database you can wipe, since they drop and
+recreate the `catalog` schema:
+
+```sh
+export DATABASE_URL=postgresql+psycopg://postgres:postgres@127.0.0.1:5432/next_step_test
+```
+
+CI runs the same three checks, with a database: [`.github/workflows/api.yml`](../../.github/workflows/api.yml).
 
 ## Model gateway (issue #10, ADR 0002)
 
