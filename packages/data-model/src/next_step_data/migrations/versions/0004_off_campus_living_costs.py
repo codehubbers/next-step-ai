@@ -18,7 +18,7 @@ FACT_FIELDS = [
         "name": "housing_off_campus",
         "kind": "amount",
         "unit": "per_year",
-        "description": "Housing (room and board) off campus for one academic year, as the school estimates it. Used only when the on-campus figures are unknown, always shown as an off-campus estimate, and never mixed with on-campus parts in one total.",
+        "description": "Housing (room and board) off campus for one academic year, as the school estimates it. Used only when the on-campus pair (housing and other_living_costs) is incomplete and this pair is complete; it then replaces both on-campus parts, is always shown as an off-campus estimate, and is never mixed with them in one total.",
     },
     {
         "name": "other_living_costs_off_campus",
