@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+import pytest
+
 from nextstep_api.cost import Budget, budget_status, cheaper, yearly_cost
 from nextstep_api.facts import Fact
 
@@ -308,3 +310,73 @@ def test_cheaper_names_the_cheaper_school_or_nothing_when_equal():
     assert cheaper(low, high) is low
     assert cheaper(high, low) is low
     assert cheaper(high, high) is None
+
+
+# Off-campus estimates, for schools without complete on-campus figures (#47).
+
+
+def off_campus(housing=10000, other=4000, **kwargs) -> list[Fact]:
+    values = {"housing_off_campus": housing, "other_living_costs_off_campus": other}
+    return [fact(name, value, **kwargs) for name, value in values.items() if value is not ...]
+
+
+def test_off_campus_figures_change_nothing_when_the_on_campus_ones_are_complete():
+    assert yearly_cost([*full(), *off_campus()], YEAR) == yearly_cost(full(), YEAR)
+    assert not yearly_cost(full(), YEAR).off_campus_living
+
+
+def test_a_complete_off_campus_pair_gives_a_total_that_says_so():
+    facts = [*full(housing=..., other_living_costs=...), *off_campus()]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total == Decimal(46000)
+    assert cost.missing == ()
+    assert cost.off_campus_living
+    # The parts keep their names; the source behind each is the off-campus fact.
+    assert [(p.name, p.fact.field) for p in cost.parts[2:]] == [
+        ("housing", "housing_off_campus"),
+        ("other_living_costs", "other_living_costs_off_campus"),
+    ]
+    assert budget_status(cost, Decimal(46000), "USD") is Budget.WITHIN
+
+
+@pytest.mark.parametrize("missing", ["housing", "other_living_costs"])
+def test_on_campus_and_off_campus_parts_are_never_mixed(missing):
+    # One on-campus part is known: the off-campus pair still replaces both.
+    cost = yearly_cost([*full(**{missing: ...}), *off_campus()], YEAR)
+    assert cost.total == Decimal(46000)
+    assert all(p.fact.field.endswith("_off_campus") for p in cost.parts[2:])
+
+
+@pytest.mark.parametrize("half", [{"housing": ...}, {"other": ...}])
+def test_half_an_off_campus_pair_is_not_used(half):
+    cost = yearly_cost([*full(housing=...), *off_campus(**half)], YEAR)
+    assert cost.total is None
+    assert cost.missing == ("housing",)
+    assert not cost.off_campus_living
+
+
+@pytest.mark.parametrize(
+    "unusable",
+    [{"academic_year": "2017-18"}, {"currency": None}, {"applicant_type": "domestic"}],
+)
+def test_off_campus_figures_follow_the_same_rules_as_every_other_part(unusable):
+    facts = [*full(housing=..., other_living_costs=...), *off_campus(**unusable)]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total is None
+    assert cost.missing == ("housing", "other_living_costs")
+    assert not cost.off_campus_living
+
+
+def test_too_old_on_campus_figures_give_way_to_recent_off_campus_ones():
+    old = [fact(name, 1, academic_year="2017-18") for name in ("housing", "other_living_costs")]
+    facts = [*full(housing=..., other_living_costs=...), *old, *off_campus()]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total == Decimal(46000)
+    assert cost.off_campus_living
+
+
+def test_an_off_campus_pair_does_not_hide_missing_tuition():
+    facts = [*full(tuition=..., housing=..., other_living_costs=...), *off_campus()]
+    cost = yearly_cost(facts, YEAR)
+    assert cost.total is None
+    assert cost.missing == ("tuition",)

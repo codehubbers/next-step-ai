@@ -15,7 +15,10 @@ handling and answers. So far:
   part makes the total unknown and is named; `tuition_and_fees` replaces the
   first two parts and is never added to them; the published
   `cost_of_attendance` never fills a gap; only aid published for international
-  students is subtracted, and other aid is named but not counted. An unknown
+  students is subtracted, and other aid is named but not counted. When the
+  on-campus housing and living costs are incomplete, a complete off-campus
+  pair replaces both and sets `off_campus_living`, which must be shown with
+  the cost (#47); the two are never mixed. An unknown
   total is never within budget and never cheaper. No HTTP route yet: matching
   (#12) will call it.
 - The matching rules ([`matching.py`](src/nextstep_api/matching.py), issue

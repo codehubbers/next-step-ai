@@ -182,3 +182,17 @@ def test_each_school_keeps_the_facts_behind_its_label_and_its_cost():
     used = [b.classification.admission_rate, sat.p25, sat.p75, *(p.fact for p in b.cost.parts)]
     assert all(f in SCHOOL_B for f in used)
     assert listed["C"].cost.aid_not_counted in SCHOOL_C
+
+
+def test_an_off_campus_cost_reaches_the_list_with_its_marker():
+    facts = [
+        *MATCH,
+        fact("x", "tuition_and_fees", 15000),
+        fact("x", "housing_off_campus", 5000),
+        fact("x", "other_living_costs_off_campus", 2000),
+    ]
+    (listed,) = build_shortlist(STUDENT, [school("S", facts)], YEAR).schools
+
+    assert listed.cost.off_campus_living
+    assert listed.budget is Budget.OVER
+    assert listed.over_budget_by == Decimal(2000)
