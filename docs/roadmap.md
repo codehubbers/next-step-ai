@@ -9,23 +9,27 @@
 | 2. Planning | Checklists and timelines, accounts, BYOK, UK data, scholarships open to international students, the keyword fit pass ([ADR 0004](adr/0004-fit-is-filters-and-labels.md)) | A student can save a plan and see what to do this week                                                                                    |
 | 3. More     | Canada and Australia, a graduate section, a multi-language interface, the full comparison view                          |                                                                                                                                           |
 
+Phase 2's scope and sequencing were settled in [discussion 36](https://github.com/codehubbers/next-step-ai/discussions/36) and tracked in the [`Phase 2 · Planning` milestone](https://github.com/codehubbers/next-step-ai/milestone/3) ([#51](https://github.com/codehubbers/next-step-ai/issues/51)–[#65](https://github.com/codehubbers/next-step-ai/issues/65)). Core order: consent ([#51](https://github.com/codehubbers/next-step-ai/issues/51)) and the deadline-source decision ([#55](https://github.com/codehubbers/next-step-ai/issues/55)) → accounts ([#52](https://github.com/codehubbers/next-step-ai/issues/52)) → checklists ([#53](https://github.com/codehubbers/next-step-ai/issues/53)) and plan pages ([#54](https://github.com/codehubbers/next-step-ai/issues/54)). Fit facts and the keyword pass ([#56](https://github.com/codehubbers/next-step-ai/issues/56), [#57](https://github.com/codehubbers/next-step-ai/issues/57)) and cross-cutting decisions ([#63](https://github.com/codehubbers/next-step-ai/issues/63)–[#65](https://github.com/codehubbers/next-step-ai/issues/65)) run in parallel; finishing Phase 1 stays the priority for people already on it.
+
 ## Who is on what
 
-Taken in [discussion 1](https://github.com/codehubbers/next-step-ai/discussions/1). Anyone can join a workstream; say so in the thread or on Discord.
+Taken in [discussion 1](https://github.com/codehubbers/next-step-ai/discussions/1) and updated with Phase 2 claims in [discussion 36](https://github.com/codehubbers/next-step-ai/discussions/36). Anyone can join a workstream; say so in the thread or on Discord.
 
-| Workstream                                                   | People                                     |
-| ------------------------------------------------------------ | ------------------------------------------ |
-| Phase 0 docs                                                 | @MikeCHOKKI                                |
-| LLM gateway (LiteLLM), BYOK, rate limits and cost guardrails | @Ziqian-Huang0607                          |
-| College Scorecard ingestion                                  | @Ziqian-Huang0607                          |
-| Data model, matching rules, retrieval (RAG)                  | @MikeCHOKKI                                |
-| Applicant's view                                             | @MikeCHOKKI, and anyone who applied abroad |
-| Web app (Next.js)                                            | open                                       |
+| Workstream                                                       | People                                                        |
+| ---------------------------------------------------------------- | ------------------------------------------------------------- |
+| Phase 0 docs                                                     | @MikeCHOKKI                                                   |
+| LLM gateway (LiteLLM), BYOK, rate limits and cost guardrails      | @Ziqian-Huang0607                                             |
+| College Scorecard ingestion                                      | @Ziqian-Huang0607 (Phase 2 fit facts in [#56](https://github.com/codehubbers/next-step-ai/issues/56): @MikeCHOKKI) |
+| Data model, matching rules, retrieval (RAG)                      | @MikeCHOKKI                                                   |
+| Applicant's view                                                 | @MikeCHOKKI, and anyone who applied abroad                    |
+| Web app (Next.js)                                                | @pratham-ak2004, @NOUHABL                                     |
+
+Other Phase 2 owners named in discussion 36: consent ADR ([#51](https://github.com/codehubbers/next-step-ai/issues/51)) @Ziqian-Huang0607; checklists and timelines model + API ([#53](https://github.com/codehubbers/next-step-ai/issues/53)) @Hannan-10. The remaining Phase 2 issues are open to pick up in the milestone.
 
 ## Open questions
 
-- **Profile conversation:** how do we convert grades between systems without pretending to be exact? Phase 1 doesn't need to: it stores grades exactly as the student gives them, with their system (US GPA, percentage, A-levels, IB, or other with a note), and converts nothing, because the first matching rules don't use grades ([#11](https://github.com/codehubbers/next-step-ai/issues/11)). Conversion needs a decision before any rule uses grades.
-- **Default model:** which small model, and what limits keep the free tier sustainable?
-- **Hosting:** where do the app, the API and the database run, and who pays for the default model?
-- **Hand-entered data:** how is a value entered by a contributor reviewed before students see it?
-- **Accounts and minors:** which consent flow do we need before accounts ship in phase 2?
+- **Profile conversation:** how do we convert grades between systems without pretending to be exact? Phase 1 doesn't need to: it stores grades exactly as the student gives them, with their system (US GPA, percentage, A-levels, IB, or other with a note), and converts nothing, because the first matching rules don't use grades ([#11](https://github.com/codehubbers/next-step-ai/issues/11)). Conversion needs a decision before any rule uses grades — agreed in [discussion 36](https://github.com/codehubbers/next-step-ai/discussions/36) to keep grade conversion out of Phase 2 unless a matching rule is separately proposed to use it.
+- **Default model:** which small model, and what limits keep the free tier sustainable? Tracked in [#64](https://github.com/codehubbers/next-step-ai/issues/64).
+- **Hosting:** where do the app, the API and the database run, and who pays for the default model? Tracked in [#63](https://github.com/codehubbers/next-step-ai/issues/63).
+- **Hand-entered data:** how is a value entered by a contributor reviewed before students see it? Tracked in [#65](https://github.com/codehubbers/next-step-ai/issues/65).
+- **Accounts and minors:** which consent flow do we need before accounts ship in phase 2? Tracked in [#51](https://github.com/codehubbers/next-step-ai/issues/51) (consent ADR, required before accounts in [#52](https://github.com/codehubbers/next-step-ai/issues/52)).
