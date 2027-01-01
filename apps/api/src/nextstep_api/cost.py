@@ -9,6 +9,9 @@ The rules come from docs/architecture.md (Cost: unknown is not zero) and ADR 000
 - `tuition_and_fees`, when a source publishes them as one amount, stands for tuition and
   required fees together. It is never added to either of them, and an amount for any
   applicant never replaces tuition or fees published for international students.
+- Housing and other living costs are the on-campus figures. When that pair is incomplete and the
+  off-campus pair is complete, the off-campus pair replaces both, and the cost says so (#47).
+  The two are never mixed: a total describes one way of living.
 - `cost_of_attendance` is the total a school publishes. It never fills in a missing part.
 - Aid is shown separately. It is subtracted only when the school publishes it for
   international students. Aid for domestic students, or for all applicants without saying
@@ -27,6 +30,9 @@ from nextstep_api.facts import Fact, for_international, latest, of_cycle
 
 # The parts of the yearly cost, in the order of the formula.
 PARTS = ("tuition", "required_fees", "housing", "other_living_costs")
+# The parts that depend on where the student lives: on campus, or off campus as a fallback.
+LIVING = PARTS[2:]
+OFF_CAMPUS = "_off_campus"  # `housing_off_campus`, `other_living_costs_off_campus`
 # Published as one amount by some sources, for the first two parts.
 TUITION_AND_FEES = "tuition_and_fees"
 # Scorecard cost figures lag by a cycle or two. Allow at most 3 cohort years back from the
@@ -85,6 +91,10 @@ class YearlyCost:
     # Total after international aid, or None when either is unknown. Never below zero: aid
     # larger than the cost covers it, it doesn't pay the student (the aid is shown apart).
     net: Decimal | None
+    # Housing and other living costs are the school's off-campus estimates, because it has no
+    # complete on-campus figures. Whatever shows the cost must say so next to it. The parts keep
+    # their names; the fact behind each one has the off-campus field name.
+    off_campus_living: bool = False
 
     @property
     def known(self) -> bool:
@@ -103,10 +113,8 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         if f.currency is not None
     ]
 
-    parts = (
-        *_tuition_and_fees(year),
-        *(Part(name, for_international(year, name)) for name in PARTS[2:]),
-    )
+    living, off_campus_living = _living(year)
+    parts = (*_tuition_and_fees(year), *living)
 
     missing = tuple(p.name for p in parts if not p.known)
     currencies = {p.fact.currency for p in parts if p.fact}
@@ -137,7 +145,23 @@ def yearly_cost(facts: Iterable[Fact], academic_year: str) -> YearlyCost:
         aid_not_counted=not_counted,
         aid_currency_mismatch=aid_currency_mismatch,
         net=net,
+        off_campus_living=off_campus_living,
     )
+
+
+def _living(year: list[Fact]) -> tuple[list[Part], bool]:
+    """Housing and other living costs, and whether they are the off-campus estimates.
+
+    The off-campus pair is used whole or not at all. When neither pair is complete the
+    on-campus parts stay, so `missing` names what the school doesn't publish.
+    """
+    on_campus = [Part(name, for_international(year, name)) for name in LIVING]
+    if all(p.known for p in on_campus):
+        return on_campus, False
+    off_campus = [Part(name, for_international(year, name + OFF_CAMPUS)) for name in LIVING]
+    if all(p.known for p in off_campus):
+        return off_campus, True
+    return on_campus, False
 
 
 def _tuition_and_fees(year: list[Fact]) -> list[Part]:

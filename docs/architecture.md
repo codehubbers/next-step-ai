@@ -58,6 +58,8 @@ yearly cost = tuition + required fees + housing + other living costs
 
 Some sources publish tuition and required fees as one amount (`tuition_and_fees`). It then stands for the first two parts, and is never added to either of them.
 
+Housing and other living costs are the on-campus figures. When a school doesn't publish both, and publishes both off campus, the off-campus pair is used instead and the cost is always shown as based on off-campus estimates. On-campus and off-campus parts are never mixed in one total.
+
 Aid is shown separately and is never subtracted unless the school publishes aid for international students.
 
 If any part of the cost is missing, the total is **unknown**. An unknown total is never "within budget", never "cheaper" and never left out of the explanation ([ADR 0003](adr/0003-provenance-and-unknown-values.md)).
