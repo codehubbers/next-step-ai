@@ -12,14 +12,15 @@ The shortlist comes from real data and simple rules anyone can read. The AI turn
 
 ## Read first
 
-| Document                                   | What it covers                                                         |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| [Vision](docs/vision.md)                   | Who it's for, the student's journey, ground rules, what we won't build |
-| [Architecture](docs/architecture.md)       | Services, matching rules, the AI's role, cost, personal data           |
-| [Data sources](docs/data-sources.md)       | Where school data comes from and how we keep track of it               |
-| [Applicant's view](docs/applicant-view.md) | What applying abroad really takes: documents, lead times, costs        |
-| [Roadmap](docs/roadmap.md)                 | Phases, who is on what, open questions                                 |
-| [Decisions](docs/adr/)                     | Short records of the choices we made and why                           |
+| Document                                                 | What it covers                                                         |
+| -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Vision](docs/vision.md)                                 | Who it's for, the student's journey, ground rules, what we won't build |
+| [Architecture](docs/architecture.md)                     | Services, matching rules, the AI's role, cost, personal data           |
+| [Data sources](docs/data-sources.md)                     | Where school data comes from and how we keep track of it               |
+| [Applicant's view](docs/applicant-view.md)               | What applying abroad really takes: documents, lead times, costs        |
+| [Roadmap](docs/roadmap.md)                               | Phases, who is on what, open questions                                 |
+| [Decisions](docs/adr/)                                   | Short records of the choices we made and why                           |
+| [Wiki](https://github.com/codehubbers/next-step-ai/wiki) | Guided onboarding, setup, rules, data sources and project status       |
 
 ## Contributing
 
